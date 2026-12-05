@@ -1,0 +1,12 @@
+# Power Apps backup package (not needed on Vercel)
+*.msapp
+
+# Vercel & Environment
+.vercel
+.env
+.env.local
+.env*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db

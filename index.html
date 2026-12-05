@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#FFBF00" />
+  <title>App_Emergency Equipment — ระบบตรวจเช็กอุปกรณ์ฉุกเฉิน</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- QR Scanner library (optional runtime load; manual/lookup works even offline) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <div class="loading-splash">
+      <div class="spinner"></div>
+      <p>กำลังโหลดระบบตรวจอุปกรณ์ฉุกเฉิน...</p>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Modal container (QR Scanner, Settings, Photo Lightbox, Confirm) -->
+  <div id="modal-root"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" fill="none">
+  <rect width="240" height="200" rx="20" fill="#FFFFFF"/>
+  <!-- Helmet -->
+  <path d="M92 48 C92 28, 148 28, 148 48 L156 56 L84 56 Z" fill="#EAB308" stroke="#1E293B" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="103" y="47" width="34" height="10" rx="3" fill="#38BDF8" stroke="#1E293B" stroke-width="2.5"/>
+  <path d="M114 31 L126 31 L124 44 L116 44 Z" fill="#DC2626"/>
+  <!-- Jacket -->
+  <path d="M84 66 L156 66 L176 112 L156 120 L146 92 L146 138 L94 138 L94 92 L84 120 L64 112 Z" fill="#1E293B" stroke="#0F172A" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Reflective Yellow-Silver Stripes on Jacket -->
+  <rect x="94" y="100" width="52" height="9" fill="#FACC15"/>
+  <rect x="94" y="103" width="52" height="3" fill="#F8FAFC"/>
+  <rect x="94" y="122" width="52" height="9" fill="#FACC15"/>
+  <rect x="94" y="125" width="52" height="3" fill="#F8FAFC"/>
+  <!-- Sleeve Stripes -->
+  <path d="M72 95 L86 101 L83 108 L69 102 Z" fill="#FACC15"/>
+  <path d="M168 95 L154 101 L157 108 L171 102 Z" fill="#FACC15"/>
+  <!-- Center Zipper / Flap -->
+  <rect x="116" y="66" width="8" height="72" fill="#334155"/>
+  <!-- Gloves -->
+  <circle cx="71" cy="121" r="9" fill="#B91C1C" stroke="#1E293B" stroke-width="2.5"/>
+  <circle cx="169" cy="121" r="9" fill="#B91C1C" stroke="#1E293B" stroke-width="2.5"/>
+  <!-- Trousers & Boots -->
+  <path d="M96 138 L118 138 L116 174 L94 174 Z" fill="#1E293B" stroke="#0F172A" stroke-width="3"/>
+  <path d="M122 138 L144 138 L146 174 L124 174 Z" fill="#1E293B" stroke="#0F172A" stroke-width="3"/>
+  <rect x="95" y="156" width="21" height="7" fill="#FACC15"/>
+  <rect x="124" y="156" width="21" height="7" fill="#FACC15"/>
+  <!-- Boots -->
+  <path d="M92 174 L117 174 L117 186 L86 186 C86 179, 89 174, 92 174 Z" fill="#0F172A"/>
+  <path d="M123 174 L148 174 C151 174, 154 179, 154 186 L123 186 Z" fill="#0F172A"/>
+  <rect x="86" y="182" width="31" height="4" rx="2" fill="#EAB308"/>
+  <rect x="123" y="182" width="31" height="4" rx="2" fill="#EAB308"/>
+</svg>

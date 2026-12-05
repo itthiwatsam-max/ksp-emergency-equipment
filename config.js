@@ -1,0 +1,319 @@
+/**
+ * Schema & Category Configuration converted directly from App_Emergency Equipment.msapp
+ * Maps all 9 inspection categories + EMMaster_List to Google Sheets tabs.
+ */
+
+export const APP_META = {
+  appName: 'App_Emergency Equipment',
+  homeTitle: 'เมนูหน้าหลัก',
+  homeSubtitle: 'รายการตรวจอุปกรณ์ คลิกด้านล่าง',
+  footerText: 'ความปลอดภัยทุกคนสร้างได้... safety section',
+  organization: 'Kaset Phol Sugar Ltd.'
+};
+
+export const CHECK_CHOICES = ['ปกติ', 'ผิดปกติ', 'ไม่มี / N/A'];
+
+export const STATUS_CHOICES = ['ปกติ', 'ผิดปกติ', 'อยู่ระหว่างซ่อมแซม'];
+
+export const DAMAGED_CHOICES = [
+  'ไม่มี',
+  'กล่อง/ตัวเครื่องชำรุด',
+  'หลอดไฟไม่ติด',
+  'แบตเตอรี่เสื่อม',
+  'ป้ายชำรุด/ไม่ชัดเจน',
+  'มีสิ่งกีดขวาง',
+  'ซีล/วาล์ว/สายชำรุด',
+  'อุปกรณ์ไม่ครบ',
+  'อื่นๆ (ระบุในหมายเหตุ)'
+];
+
+export const FIRE_TRUCK_LOCATIONS = [
+  'โรงจอดรถดับเพลิง',
+  'จุดสแตนด์บายหน้าโรงงาน',
+  'อาคารคลังสินค้า',
+  'พื้นที่ผลิต',
+  'อื่นๆ'
+];
+
+export const DEFAULT_INSPECTORS = [
+  'เจ้าหน้าที่ความปลอดภัย (จป.)',
+  'ทีมดับเพลิงและกู้ภัย',
+  'หัวหน้ากะความปลอดภัย'
+];
+
+export const MASTER_SHEET = {
+  id: 'master',
+  sheetName: 'EMMaster_List',
+  title: 'ทะเบียนอุปกรณ์หลัก (EMMaster_List)',
+  columns: ['ID', 'Title', 'EmType', 'Location', 'Status', 'QRCodeImage']
+};
+
+/**
+ * Field types:
+ * - 'text': single line text input
+ * - 'textarea': multiline note input
+ * - 'date': YYYY-MM-DD date picker (defaults to today)
+ * - 'gps': lat, lng text input with live Geolocation button
+ * - 'check': quick segmented pill buttons (ปกติ / ผิดปกติ / ไม่มี)
+ * - 'status': status selector with color coding
+ * - 'select': dropdown with option to type custom text (datalist)
+ * - 'number': numeric count input
+ * - 'photo': camera/file upload with compression + preview
+ */
+export const CATEGORIES = [
+  {
+    id: 'fire_exit',
+    sheetName: 'EM02_Fire_Exit',
+    shortName: 'Fire Exit',
+    thaiName: 'ป้ายทางออกฉุกเฉิน',
+    screenTitle: 'EM02_Fire_Exit',
+    image: './images/fire-exit.png',
+    emTypeMatch: ['Fire Exit', 'FE', 'EM02'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น FE-WH-002' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น ภายในอาคารคลังสินค้า' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'Box', label: 'กล่อง / ตัวป้าย (Box)', type: 'check' },
+      { key: 'Light', label: 'หลอดไฟส่องสว่าง (Light)', type: 'check' },
+      { key: 'Battery', label: 'แบตเตอรี่ (Battery)', type: 'check' },
+      { key: 'Cleaning', label: 'ความสะอาด (Cleaning)', type: 'check' },
+      { key: 'Re_Charging', label: 'ระบบชาร์จไฟ (Re_Charging)', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'emergency_light',
+    sheetName: 'EM03_Emergency_Light_Logs',
+    shortName: 'Emergency light',
+    thaiName: 'ไฟฉุกเฉิน',
+    screenTitle: 'EM03_Emergency_Light_Logs',
+    image: './images/emergency-light.png',
+    emTypeMatch: ['Emergency Light', 'Emergency light', 'EL', 'EM03'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น EL-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น อาคารสำนักงานชั้น 1' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'Box', label: 'ตัวเครื่อง / กล่อง (Box)', type: 'check' },
+      { key: 'Light', label: 'หลอดไฟฉุกเฉิน (Light)', type: 'check' },
+      { key: 'Battery', label: 'แบตเตอรี่ (Battery)', type: 'check' },
+      { key: 'Cleaning', label: 'ความสะอาด (Cleaning)', type: 'check' },
+      { key: 'Re-Charging', label: 'การชาร์จไฟ (Re-Charging)', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'manual_pull',
+    sheetName: 'Manual Pull Station',
+    shortName: 'Manual pull',
+    thaiName: 'สัญญาณแจ้งเหตุเพลิงไหม้',
+    screenTitle: 'Manual Pull Station',
+    image: './images/manual-pull.png',
+    emTypeMatch: ['Manual Pull', 'Manual Pull Station', 'MP'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น MP-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น ทางเดินอาคารผลิต' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ไม่มีสิ่งกีดขวาง', label: 'ไม่มีสิ่งกีดขวาง', type: 'check' },
+      { key: 'สภาพอุปกรณ์', label: 'สภาพอุปกรณ์', type: 'check' },
+      { key: 'ป้ายชี้บ่ง', label: 'ป้ายชี้บ่ง', type: 'check' },
+      { key: 'ความสะอาด', label: 'ความสะอาด', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'fire_hose',
+    sheetName: 'Fire Hose',
+    shortName: 'Fire Hose',
+    thaiName: 'ตู้สายฉีดน้ำดับเพลิง',
+    screenTitle: 'Fire Hose',
+    image: './images/fire-hose.png',
+    emTypeMatch: ['Fire Hose', 'FH'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น FH-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น หน้าคลังสินค้า 1' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ซีล', label: 'ซีล', type: 'check' },
+      { key: 'วาวล์ควบคุม', label: 'วาวล์ควบคุม', type: 'check' },
+      { key: 'สายฉีด', label: 'สายฉีด', type: 'check' },
+      { key: 'หัวฉีด/ข้อต่อ', label: 'หัวฉีด/ข้อต่อ', type: 'check' },
+      { key: 'ประตูปิดล็อค', label: 'ประตูปิดล็อค', type: 'check' },
+      { key: 'ป้ายสัญลักษณ์', label: 'ป้ายสัญลักษณ์', type: 'check' },
+      { key: 'ป้ายวิธีใช้', label: 'ป้ายวิธีใช้', type: 'check' },
+      { key: 'รองเท้า', label: 'รองเท้า / อุปกรณ์เสริม', type: 'text', placeholder: 'เช่น ครบ / ปกติ' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'shower_eyewash',
+    sheetName: 'Shower Eye wash',
+    shortName: 'Shower & Eye wash',
+    thaiName: 'ฝักบัวและอ่างล้างตาฉุกเฉิน',
+    screenTitle: 'Shower Eye wash',
+    image: './images/shower-eyewash.png',
+    emTypeMatch: ['Shower', 'Eyewash', 'Shower Eye wash', 'SE'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น SE-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น ห้องปฏิบัติการเคมี' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ไม่มีสิ่งกีดขวาง', label: 'ไม่มีสิ่งกีดขวาง', type: 'check' },
+      { key: 'สภาพอุปกรณ์', label: 'สภาพอุปกรณ์', type: 'check' },
+      { key: 'ป้ายชี้บ่ง', label: 'ป้ายชี้บ่ง', type: 'check' },
+      { key: 'ความสะอาด', label: 'ความสะอาด', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'chemical',
+    sheetName: 'Chemical Absorbance',
+    shortName: 'วัสดุดูดซับ',
+    thaiName: 'ชุดดูดซับสารเคมี',
+    screenTitle: 'Chemical Absorbance',
+    image: './images/chemical.png',
+    emTypeMatch: ['Chemical', 'Chemical Absorbance', 'CH'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น CH-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น คลังสารเคมี' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ชุดเก็บกู้สารเคมี', label: 'ชุดเก็บกู้สารเคมี', type: 'check' },
+      { key: 'แว่นครอบตานิรภัย', label: 'แว่นครอบตานิรภัย', type: 'check' },
+      { key: 'ถุงมือยางป้องกันสารเคมี', label: 'ถุงมือยางป้องกันสารเคมี', type: 'check' },
+      { key: 'รองเท้าบูทป้องกันสารเคมี', label: 'รองเท้าบูทป้องกันสารเคมี', type: 'check' },
+      { key: 'ผ้าปิดจมูกป้องการสารเคมี', label: 'ผ้าปิดจมูกป้องกันสารเคมี', type: 'check' },
+      { key: 'กระบังหน้า', label: 'กระบังหน้า', type: 'check' },
+      { key: 'เทปขาวแดงกั้นเขตพื้นที่', label: 'เทปขาวแดงกั้นเขตพื้นที่', type: 'check' },
+      { key: 'ป้ายสแตนสารเคมีหกรั่วไหล', label: 'ป้ายสแตนสารเคมีหกรั่วไหล', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'scba',
+    sheetName: 'SCBA',
+    shortName: 'SCBA',
+    thaiName: 'เครื่องช่วยหายใจ (SCBA)',
+    screenTitle: 'SCBA',
+    image: './images/scba.png',
+    emTypeMatch: ['SCBA'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น SCBA-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น ห้อง Safety' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'หน้ากาก', label: 'หน้ากาก', type: 'check' },
+      { key: 'สายรัดศีรษะ 5 จุด', label: 'สายรัดศีรษะ 5 จุด', type: 'check' },
+      { key: 'อุปกรณ์ลดแรงดัน', label: 'อุปกรณ์ลดแรงดัน', type: 'check' },
+      { key: 'ชุดควบคุมแรงดันสวมเข้ากับหน้ากาก', label: 'ชุดควบคุมแรงดันสวมเข้ากับหน้ากาก', type: 'check' },
+      { key: 'ถังคาร์บอนคอมโพสิต', label: 'ถังคาร์บอนคอมโพสิต', type: 'check' },
+      { key: 'แผ่นรองหลัง', label: 'แผ่นรองหลัง', type: 'check' },
+      { key: 'สายรัดถังคาร์บอน', label: 'สายรัดถังคาร์บอน', type: 'check' },
+      { key: 'ชุดสะพายหลัง', label: 'ชุดสะพายหลัง', type: 'check' },
+      { key: 'เกจวัดแรงดัน', label: 'เกจวัดแรงดัน', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'เช่น แรงดันถัง 300 Bar...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'fire_truck',
+    sheetName: 'Fire Tuck',
+    shortName: 'Fire Truck',
+    thaiName: 'รถดับเพลิง',
+    screenTitle: 'Fire Truck',
+    image: './images/fire-truck.png',
+    emTypeMatch: ['Fire Truck', 'Fire Tuck', 'FT'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัส / ทะเบียนรถ (Title)', type: 'text', required: true, placeholder: 'เช่น FT-001' },
+      { key: 'Location', label: 'จุดจอด / สถานที่ (Location)', type: 'select', options: FIRE_TRUCK_LOCATIONS, required: true, allowCustom: true },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ป้ายชี้บ่ง', label: 'ป้ายชี้บ่ง', type: 'check' },
+      { key: 'ความสะอาด', label: 'ความสะอาด', type: 'check' },
+      { key: 'สายฉีดน้ำและตู้เก็บอุปกรณ์', label: 'สายฉีดน้ำและตู้เก็บอุปกรณ์', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'ระดับน้ำ, น้ำมัน, สัญญาณไฟ...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายที่ 1 (PhotoEqiupment)', type: 'photo' },
+      { key: 'Photo02', label: 'รูปถ่ายที่ 2 (Photo02)', type: 'photo' },
+      { key: 'Photo03', label: 'รูปถ่ายที่ 3 (Photo03)', type: 'photo' },
+      { key: 'Photo04', label: 'รูปถ่ายที่ 4 (Photo04)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'firefighting_suit',
+    sheetName: 'รายการตรวจชุดดับเพลิง',
+    shortName: 'ชุดดับเพลิง',
+    thaiName: 'รายการตรวจชุดดับเพลิง',
+    screenTitle: 'FireFighting Suit',
+    image: './images/firefighting-suit.svg',
+    emTypeMatch: ['FireFighting Suit', 'Firefighting Suit', 'ชุดดับเพลิง', 'FS'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสชุด / ตู้ (Title)', type: 'text', required: true, placeholder: 'เช่น FS-001' },
+      { key: 'Location', label: 'สถานที่จัดเก็บ (Location)', type: 'text', required: true, placeholder: 'เช่น ห้อง Safety / โรงจอดรถดับเพลิง' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ชุดดับเพลิง', label: 'ชุดดับเพลิง (จำนวน/ชุด)', type: 'number', placeholder: 'เช่น 1' },
+      { key: 'หมวกดับเพลิง', label: 'หมวกดับเพลิง (จำนวน/ใบ)', type: 'number', placeholder: 'เช่น 1' },
+      { key: 'หมวกผ้าคลุม', label: 'หมวกผ้าคลุม (จำนวน/ใบ)', type: 'number', placeholder: 'เช่น 1' },
+      { key: 'ถุงมือหนัง', label: 'ถุงมือหนัง (จำนวน/คู่)', type: 'number', placeholder: 'เช่น 1' },
+      { key: 'รองเท้าบูทดับเพลิง', label: 'รองเท้าบูทดับเพลิง (จำนวน/คู่)', type: 'number', placeholder: 'เช่น 1' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'สภาพชุดและอุปกรณ์...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  }
+];
+
+export function getCategoryById(id) {
+  return CATEGORIES.find((c) => c.id === id) || null;
+}
+
+export function getCategoryBySheetName(sheetName) {
+  return CATEGORIES.find((c) => c.sheetName === sheetName) || null;
+}
+
+export function getCategoryByEmType(emType, title = '') {
+  const hay = `${emType || ''} ${title || ''}`.toLowerCase();
+  for (const cat of CATEGORIES) {
+    if (cat.emTypeMatch.some((m) => hay.includes(m.toLowerCase()))) {
+      return cat;
+    }
+  }
+  return null;
+}

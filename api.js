@@ -1,0 +1,326 @@
+/**
+ * Data Access Layer for App_Emergency Equipment
+ * Supports 3 seamless modes (zero login):
+ *  1. Vercel Server Proxy (/api/sheets with GOOGLE_SCRIPT_URL env var)
+ *  2. Direct Google Apps Script Web App URL (saved in localStorage via Settings)
+ *  3. Local Offline/Demo Mode (localStorage pre-seeded with realistic records)
+ */
+
+import { CATEGORIES, MASTER_SHEET } from './config.js';
+
+const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzebrWwFLwsa9pq-gZoql5r1t4uA0ThN4TEovK9Du-Grx8qTW4-nEc9waa_G4vfJqAh/exec';
+
+const STORAGE_KEYS = {
+  SCRIPT_URL: 'em_equip_google_script_url_v1',
+  FORCE_DEMO: 'em_equip_force_demo_v1',
+  LOCAL_DB: 'em_equip_local_db_v1'
+};
+
+let serverProxyAvailable = null; // null = unchecked, true/false
+
+export function getSavedScriptUrl() {
+  if (localStorage.getItem(STORAGE_KEYS.FORCE_DEMO) === '1') {
+    return '';
+  }
+  const stored = (localStorage.getItem(STORAGE_KEYS.SCRIPT_URL) || '').trim();
+  return stored || DEFAULT_SCRIPT_URL;
+}
+
+export function setSavedScriptUrl(url) {
+  const cleaned = (url || '').trim();
+  if (cleaned) {
+    localStorage.removeItem(STORAGE_KEYS.FORCE_DEMO);
+    localStorage.setItem(STORAGE_KEYS.SCRIPT_URL, cleaned);
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.SCRIPT_URL);
+    localStorage.setItem(STORAGE_KEYS.FORCE_DEMO, '1');
+  }
+}
+
+export async function detectConnectionMode() {
+  if (localStorage.getItem(STORAGE_KEYS.FORCE_DEMO) === '1') {
+    return { mode: 'demo', label: 'โหมดทดลอง (LocalStorage)', url: '' };
+  }
+
+  const customUrl = (localStorage.getItem(STORAGE_KEYS.SCRIPT_URL) || '').trim();
+  if (customUrl) {
+    return { mode: 'direct', label: 'Google Sheets (เชื่อมต่อแล้ว)', url: customUrl };
+  }
+
+  if (serverProxyAvailable === null) {
+    try {
+      const res = await fetch('/api/sheets?action=health', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        serverProxyAvailable = Boolean(json && json.ok);
+      } else {
+        serverProxyAvailable = false;
+      }
+    } catch {
+      serverProxyAvailable = false;
+    }
+  }
+
+  if (serverProxyAvailable) {
+    return { mode: 'vercel-proxy', label: 'Google Sheets (Vercel API)', url: '/api/sheets' };
+  }
+
+  if (DEFAULT_SCRIPT_URL) {
+    return { mode: 'direct', label: 'Google Sheets (เชื่อมต่อแล้ว)', url: DEFAULT_SCRIPT_URL };
+  }
+
+  return { mode: 'demo', label: 'โหมดทดลอง (LocalStorage)', url: '' };
+}
+
+export async function testGoogleScriptUrl(url) {
+  const target = (url || '').trim();
+  if (!target) {
+    return { ok: false, error: 'กรุณากรอก URL ของ Google Apps Script Web App' };
+  }
+  try {
+    const sep = target.includes('?') ? '&' : '?';
+    const res = await fetch(`${target}${sep}action=health`, {
+      method: 'GET',
+      redirect: 'follow'
+    });
+    const json = await res.json();
+    if (json && json.ok) {
+      return { ok: true, data: json };
+    }
+    return { ok: false, error: (json && json.error) || 'ไม่สามารถเชื่อมต่อได้' };
+  } catch (err) {
+    return { ok: false, error: err.message || 'ไม่สามารถเชื่อมต่อกับ URL นี้ได้' };
+  }
+}
+
+function getTodayStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function seedLocalDb() {
+  const today = getTodayStr();
+  const db = {
+    [MASTER_SHEET.sheetName]: [
+      { ID: 1, Title: 'FE-WH-002', EmType: 'Fire Exit', Location: 'ภายในอาคารคลังสินค้า', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 2, Title: 'FE-OF-001', EmType: 'Fire Exit', Location: 'อาคารสำนักงานชั้น 1', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 3, Title: 'EL-PR-001', EmType: 'Emergency Light', Location: 'อาคารผลิต โซน A', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 4, Title: 'MP-WH-001', EmType: 'Manual Pull Station', Location: 'ประตูทางเข้าคลังสินค้า', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 5, Title: 'FH-WH-001', EmType: 'Fire Hose', Location: 'หน้าคลังสินค้า 1', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 6, Title: 'SE-LB-001', EmType: 'Shower Eye wash', Location: 'ห้องปฏิบัติการเคมี', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 7, Title: 'CH-ST-001', EmType: 'Chemical Absorbance', Location: 'คลังสารเคมี', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 8, Title: 'SCBA-001', EmType: 'SCBA', Location: 'ห้อง Safety', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 9, Title: 'FT-001', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง', Status: 'ปกติ', QRCodeImage: '' },
+      { ID: 10, Title: 'FS-001', EmType: 'FireFighting Suit', Location: 'ห้อง Safety', Status: 'ปกติ', QRCodeImage: '' }
+    ],
+    'EM02_Fire_Exit': [
+      {
+        ID: 1,
+        Title: 'FE-WH-002',
+        Location: 'ภายในอาคารคลังสินค้า',
+        GPS_location: '17.304521, 102.812430',
+        InspectDate: today,
+        InspectorName: 'เจ้าหน้าที่ความปลอดภัย (จป.)',
+        Box: 'ปกติ',
+        Light: 'ปกติ',
+        Battery: 'ปกติ',
+        Cleaning: 'ปกติ',
+        Re_Charging: 'ปกติ',
+        Status: 'ปกติ',
+        Damaged_item_list: 'ไม่มี',
+        Remark: 'ป้ายสว่างชัดเจน ไม่มีสิ่งกีดขวาง',
+        PhotoEqiupment: '',
+        UpdatedAt: new Date().toISOString()
+      }
+    ],
+    'EM03_Emergency_Light_Logs': [
+      {
+        ID: 1,
+        Title: 'EL-PR-001',
+        Location: 'อาคารผลิต โซน A',
+        GPS_location: '17.304810, 102.812900',
+        InspectDate: today,
+        InspectorName: 'เจ้าหน้าที่ความปลอดภัย (จป.)',
+        Box: 'ปกติ',
+        Light: 'ปกติ',
+        Battery: 'ปกติ',
+        Cleaning: 'ปกติ',
+        'Re-Charging': 'ปกติ',
+        Status: 'ปกติ',
+        Damaged_item_list: 'ไม่มี',
+        Remark: 'ทดสอบสำรองไฟผ่าน',
+        PhotoEqiupment: '',
+        UpdatedAt: new Date().toISOString()
+      }
+    ]
+  };
+
+  CATEGORIES.forEach((cat) => {
+    if (!db[cat.sheetName]) {
+      db[cat.sheetName] = [];
+    }
+  });
+  return db;
+}
+
+function readLocalDb() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.LOCAL_DB);
+    if (!raw) {
+      const seeded = seedLocalDb();
+      localStorage.setItem(STORAGE_KEYS.LOCAL_DB, JSON.stringify(seeded));
+      return seeded;
+    }
+    return JSON.parse(raw);
+  } catch {
+    const seeded = seedLocalDb();
+    localStorage.setItem(STORAGE_KEYS.LOCAL_DB, JSON.stringify(seeded));
+    return seeded;
+  }
+}
+
+function writeLocalDb(db) {
+  localStorage.setItem(STORAGE_KEYS.LOCAL_DB, JSON.stringify(db));
+}
+
+async function remoteGet(conn, params) {
+  const qs = new URLSearchParams(params).toString();
+  const sep = conn.url.includes('?') ? '&' : '?';
+  const res = await fetch(`${conn.url}${sep}${qs}`, {
+    method: 'GET',
+    redirect: 'follow',
+    cache: 'no-store'
+  });
+  const json = await res.json();
+  if (!json.ok) {
+    throw new Error(json.error || 'Google Sheets API error');
+  }
+  return json.data;
+}
+
+async function remotePost(conn, payload) {
+  // Using text/plain avoids CORS preflight on Google Apps Script Web App
+  const res = await fetch(conn.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+    redirect: 'follow'
+  });
+  const json = await res.json();
+  if (!json.ok) {
+    throw new Error(json.error || 'Google Sheets API write error');
+  }
+  return json.data !== undefined ? json.data : json;
+}
+
+export async function listRecords(sheetName) {
+  const conn = await detectConnectionMode();
+  if (conn.mode === 'demo') {
+    const db = readLocalDb();
+    return [...(db[sheetName] || [])];
+  }
+  return await remoteGet(conn, { action: 'list', sheet: sheetName });
+}
+
+export async function getSummaryCounts() {
+  const conn = await detectConnectionMode();
+  if (conn.mode === 'demo') {
+    const db = readLocalDb();
+    const summary = {};
+    CATEGORIES.forEach((cat) => {
+      const rows = db[cat.sheetName] || [];
+      const abnormal = rows.filter((r) => r.Status && r.Status !== 'ปกติ').length;
+      summary[cat.sheetName] = { total: rows.length, abnormal };
+    });
+    return summary;
+  }
+  return await remoteGet(conn, { action: 'summary' });
+}
+
+export async function createRecord(sheetName, data) {
+  const conn = await detectConnectionMode();
+  if (conn.mode === 'demo') {
+    const db = readLocalDb();
+    const list = db[sheetName] || [];
+    const maxId = list.reduce((max, item) => Math.max(max, Number(item.ID) || 0), 0);
+    const created = {
+      ...data,
+      ID: maxId + 1,
+      UpdatedAt: new Date().toISOString()
+    };
+    list.push(created);
+    db[sheetName] = list;
+    writeLocalDb(db);
+    return created;
+  }
+  return await remotePost(conn, { action: 'create', sheet: sheetName, data });
+}
+
+export async function updateRecord(sheetName, id, data) {
+  const conn = await detectConnectionMode();
+  if (conn.mode === 'demo') {
+    const db = readLocalDb();
+    const list = db[sheetName] || [];
+    const idx = list.findIndex((item) => String(item.ID) === String(id));
+    if (idx < 0) throw new Error('ไม่พบข้อมูลที่ต้องการแก้ไข');
+    const updated = {
+      ...list[idx],
+      ...data,
+      ID: list[idx].ID,
+      UpdatedAt: new Date().toISOString()
+    };
+    list[idx] = updated;
+    db[sheetName] = list;
+    writeLocalDb(db);
+    return updated;
+  }
+  return await remotePost(conn, { action: 'update', sheet: sheetName, id, data });
+}
+
+export async function deleteRecord(sheetName, id) {
+  const conn = await detectConnectionMode();
+  if (conn.mode === 'demo') {
+    const db = readLocalDb();
+    const list = db[sheetName] || [];
+    db[sheetName] = list.filter((item) => String(item.ID) !== String(id));
+    writeLocalDb(db);
+    return true;
+  }
+  await remotePost(conn, { action: 'delete', sheet: sheetName, id });
+  return true;
+}
+
+export async function lookupMasterByCode(code) {
+  const normalized = (code || '').trim().toLowerCase();
+  if (!normalized) return null;
+  const masterList = await listRecords(MASTER_SHEET.sheetName);
+  return masterList.find((m) => String(m.Title || '').trim().toLowerCase() === normalized) || null;
+}
+
+export function exportSheetToCsv(sheetName, rows, columns) {
+  const headers = ['ID', ...columns];
+  const escapeCsv = (val) => {
+    const str = String(val === undefined || val === null ? '' : val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const lines = [headers.map(escapeCsv).join(',')];
+  rows.forEach((r) => {
+    lines.push(headers.map((h) => escapeCsv(r[h])).join(','));
+  });
+  const bom = '\uFEFF';
+  const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${sheetName}_${getTodayStr()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
