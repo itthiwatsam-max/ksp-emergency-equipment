@@ -322,6 +322,30 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
           ${contentHtml}
         </main>
       </div>
+
+      <!-- Mobile-only Fixed Bottom Navigation (hidden on desktop > 960px) -->
+      <nav class="mobile-bottom-nav" aria-label="เมนูลัดมือถือ">
+        <button type="button" class="mbn-item ${activeNav === 'dashboard' ? 'active' : ''}" data-mbn-hash="#/">
+          <span class="mbn-icon">📊</span>
+          <span>หน้าหลัก</span>
+        </button>
+        <button type="button" class="mbn-item ${activeNav.startsWith('cat:') ? 'active' : ''}" id="mbn-open-equip">
+          <span class="mbn-icon">🧰</span>
+          <span>อุปกรณ์ (9)</span>
+        </button>
+        <div class="mbn-scan-wrap">
+          <button type="button" class="mbn-scan-btn" id="mbn-scan-qr" aria-label="Scan QR ตรวจทันที">📷</button>
+          <span class="mbn-scan-label">Scan QR</span>
+        </div>
+        <button type="button" class="mbn-item ${activeNav === 'master' ? 'active' : ''}" data-mbn-hash="#/master">
+          <span class="mbn-icon">📋</span>
+          <span>ทะเบียน</span>
+        </button>
+        <button type="button" class="mbn-item" id="mbn-settings">
+          <span class="mbn-icon">⚙️</span>
+          <span>ตั้งค่า</span>
+        </button>
+      </nav>
     </div>
   `;
 
@@ -339,6 +363,23 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
   const closeBtn = document.getElementById('btn-close-sidebar');
   if (closeBtn) closeBtn.addEventListener('click', () => toggleSidebar(false));
   if (overlayEl) overlayEl.addEventListener('click', () => toggleSidebar(false));
+
+  // Mobile Bottom Nav bindings
+  appEl.querySelectorAll('[data-mbn-hash]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(btn.dataset.mbnHash));
+  });
+  const mbnEquip = document.getElementById('mbn-open-equip');
+  if (mbnEquip) mbnEquip.addEventListener('click', () => toggleSidebar(true));
+  const mbnScan = document.getElementById('mbn-scan-qr');
+  if (mbnScan) mbnScan.addEventListener('click', () => {
+    toggleSidebar(false);
+    launchQuickQrScan();
+  });
+  const mbnSettings = document.getElementById('mbn-settings');
+  if (mbnSettings) mbnSettings.addEventListener('click', () => {
+    toggleSidebar(false);
+    openSettingsModal();
+  });
 
   // Sidebar navigation bindings
   appEl.querySelectorAll('[data-nav-hash]').forEach((btn) => {
@@ -510,7 +551,25 @@ function renderDashboardView(isLoading) {
     `;
   }).join('');
 
+  // Mobile Quick-Access Strip (hidden on desktop)
+  const mobileQuickStripHtml = `
+    <div class="mobile-quick-strip" aria-label="ทางลัดประเภทอุปกรณ์">
+      ${CATEGORIES.map((cat) => {
+        const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
+        return `
+          <button type="button" class="mq-chip" data-open-cat="${cat.id}">
+            <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" />
+            <span>${escapeHtml(cat.shortName)}</span>
+            <span class="mq-chip-cnt ${stat.abnormal > 0 ? 'alert' : ''}">${isLoading ? '·' : stat.total}</span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+
   const contentHtml = `
+    ${mobileQuickStripHtml}
+
     <!-- Row 1: Balance KPI Card + Emerald Readiness Card -->
     <section class="dash-hero-grid">
       <div class="soft-card kpi-balance-card">
@@ -587,8 +646,10 @@ function renderDashboardView(isLoading) {
           </div>
           <span style="font-size:0.74rem;color:var(--text-muted);">9 หมวด</span>
         </div>
-        <div class="bar-chart-wrap">
-          ${barColsHtml}
+        <div class="bar-chart-scroll">
+          <div class="bar-chart-wrap">
+            ${barColsHtml}
+          </div>
         </div>
       </div>
 
@@ -635,9 +696,9 @@ function renderDashboardView(isLoading) {
   renderShell({
     activeNav: 'dashboard',
     topbarTitle: 'Dashboard',
-    topbarSubtitle: 'ระบบตรวจเช็กอุปกรณ์ฉุกเฉิน (App_Emergency Equipment)',
+    topbarSubtitle: 'ระบบตรวจเช็กอุปกรณ์ฉุกเฉิน',
     topbarActionsHtml: `
-      <button type="button" class="btn btn-emerald btn-sm" id="btn-top-scan">📷 Scan QR</button>
+      <button type="button" class="btn btn-emerald btn-sm hide-on-phone" id="btn-top-scan">📷 Scan QR</button>
       <button type="button" class="icon-btn" id="btn-top-settings" title="ตั้งค่า Google Sheets">⚙️</button>
     `,
     contentHtml
