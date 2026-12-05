@@ -29,15 +29,16 @@ const toastContainer = document.getElementById('toast-container');
 const state = {
   conn: { mode: 'demo', label: 'กำลังตรวจสอบ...' },
   summary: {},
+  summaryLoaded: false,
   currentCategoryId: null,
   records: [],
   masterRecords: [],
   searchQuery: '',
   statusFilter: 'all',
   sortDesc: true,
-  loading: false,
   formDraft: {},
-  activeQrInstance: null
+  activeQrInstance: null,
+  sidebarOpen: false
 };
 
 /* ==================== HELPERS ==================== */
@@ -120,15 +121,14 @@ function requestGpsCoordinates() {
         const lng = pos.coords.longitude.toFixed(6);
         resolve(`${lat}, ${lng}`);
       },
-      (err) => {
-        reject(new Error(err.message || 'ไม่สามารถดึงพิกัด GPS ได้'));
-      },
+      (err) => reject(new Error(err.message || 'ไม่สามารถดึงพิกัด GPS ได้')),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
     );
   });
 }
 
 function navigate(hash) {
+  state.sidebarOpen = false;
   if (window.location.hash === hash) {
     handleRoute();
   } else {
@@ -136,11 +136,263 @@ function navigate(hash) {
   }
 }
 
+async function refreshSummaryQuietly() {
+  try {
+    state.conn = await detectConnectionMode();
+    state.summary = await getSummaryCounts();
+    state.summaryLoaded = true;
+  } catch {
+    // ignore background error
+  }
+}
+
+/* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
+function renderDonutSvg(percent, color) {
+  const safePct = Math.max(0, Math.min(100, Math.round(percent)));
+  const r = 32;
+  const c = 2 * Math.PI * r;
+  const offset = c - (safePct / 100) * c;
+  return `
+    <div class="donut-svg-wrap">
+      <svg width="82" height="82" viewBox="0 0 82 82">
+        <circle cx="41" cy="41" r="${r}" fill="none" stroke="#e4f2ec" stroke-width="9"></circle>
+        <circle cx="41" cy="41" r="${r}" fill="none" stroke="${color}" stroke-width="9"
+          stroke-linecap="round"
+          stroke-dasharray="${c.toFixed(2)}"
+          stroke-dashoffset="${offset.toFixed(2)}"
+          transform="rotate(-90 41 41)"></circle>
+      </svg>
+      <div class="donut-center-text">${safePct}%</div>
+    </div>
+  `;
+}
+
+function renderGaugeSvg(percent) {
+  const safePct = Math.max(0, Math.min(100, Math.round(percent)));
+  const angleDeg = -90 + (safePct / 100) * 180;
+  const r = 64;
+  const halfCirc = Math.PI * r;
+  const offset = halfCirc - (safePct / 100) * halfCirc;
+  return `
+    <div class="gauge-wrap">
+      <svg width="176" height="102" viewBox="0 0 176 102">
+        <defs>
+          <linearGradient id="emeraldGaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#8ae0be"/>
+            <stop offset="100%" stop-color="#117a50"/>
+          </linearGradient>
+        </defs>
+        <!-- Background Arc -->
+        <path d="M 24 86 A 64 64 0 0 1 152 86" fill="none" stroke="#e4f2ec" stroke-width="14" stroke-linecap="round"/>
+        <!-- Value Arc -->
+        <path d="M 24 86 A 64 64 0 0 1 152 86" fill="none" stroke="url(#emeraldGaugeGrad)" stroke-width="14" stroke-linecap="round"
+          stroke-dasharray="${halfCirc.toFixed(2)}"
+          stroke-dashoffset="${offset.toFixed(2)}"/>
+        <!-- Needle -->
+        <g transform="translate(88, 86) rotate(${angleDeg})">
+          <line x1="0" y1="0" x2="0" y2="-48" stroke="#18362e" stroke-width="3.5" stroke-linecap="round"/>
+          <circle cx="0" cy="0" r="6" fill="#159862" stroke="#ffffff" stroke-width="2.5"/>
+        </g>
+        <text x="16" y="100" font-size="10" fill="#7c968f" font-family="Prompt, sans-serif">0%</text>
+        <text x="142" y="100" font-size="10" fill="#7c968f" font-family="Prompt, sans-serif">100%</text>
+      </svg>
+      <div style="font-size:1.15rem;font-weight:700;color:var(--emerald-900);margin-top:-6px;">${safePct}% พร้อมใช้งาน</div>
+    </div>
+  `;
+}
+
+/* ==================== PERSISTENT LEFT SIDEBAR SHELL ==================== */
+function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml = '', contentHtml = '' }) {
+  const isLive = state.conn.mode !== 'demo';
+
+  const equipmentMenuHtml = CATEGORIES.map((cat, idx) => {
+    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
+    const isActive = activeNav === `cat:${cat.id}`;
+    return `
+      <button type="button" class="sidebar-item ${isActive ? 'active' : ''}" data-nav-cat="${cat.id}">
+        <span class="sidebar-item-icon">
+          <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" />
+        </span>
+        <span class="sidebar-item-text">
+          <span class="sidebar-item-name">${idx + 1}. ${escapeHtml(cat.shortName)}</span>
+          <span class="sidebar-item-sub">${escapeHtml(cat.thaiName)}</span>
+        </span>
+        <span class="sidebar-item-badges">
+          ${stat.abnormal > 0 ? `<span class="sb-alert">${stat.abnormal}</span>` : ''}
+          <span class="sb-count">${state.summaryLoaded ? stat.total : '·'}</span>
+        </span>
+      </button>
+    `;
+  }).join('');
+
+  appEl.innerHTML = `
+    <div class="layout-root">
+      <div class="sidebar-overlay ${state.sidebarOpen ? 'open' : ''}" id="sidebar-overlay"></div>
+
+      <aside class="sidebar ${state.sidebarOpen ? 'open' : ''}" id="app-sidebar" aria-label="เมนูหลักด้านซ้าย">
+        <div class="sidebar-brand">
+          <div class="sidebar-brand-top">
+            <div class="sidebar-logo">
+              <div class="sidebar-logo-icon">🛡️</div>
+              <div>
+                <div class="sidebar-brand-title">Emergency Equip</div>
+                <div class="sidebar-brand-sub">Safety Section</div>
+              </div>
+            </div>
+            <button type="button" class="sidebar-close-btn" id="btn-close-sidebar" aria-label="ปิดเมนู">✕</button>
+          </div>
+          <div class="sidebar-conn-pill">
+            <span class="status-dot ${isLive ? 'live' : ''}"></span>
+            <span>${escapeHtml(state.conn.label)}</span>
+          </div>
+        </div>
+
+        <div class="sidebar-scroll">
+          <div>
+            <div class="sidebar-section-title">1. ภาพรวมระบบ</div>
+            <div class="sidebar-nav-list">
+              <button type="button" class="sidebar-item ${activeNav === 'dashboard' ? 'active' : ''}" data-nav-hash="#/">
+                <span class="sidebar-item-icon" style="font-size:1.05rem;">📊</span>
+                <span class="sidebar-item-text">
+                  <span class="sidebar-item-name">Dashboard</span>
+                  <span class="sidebar-item-sub">สถิติและภาพรวมอุปกรณ์</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="sidebar-section-title">
+              <span>2. ประเภทอุปกรณ์</span>
+              <span>9 รายการ</span>
+            </div>
+            <div class="sidebar-nav-list">
+              ${equipmentMenuHtml}
+            </div>
+          </div>
+
+          <div>
+            <div class="sidebar-section-title">เครื่องมือและตั้งค่า</div>
+            <div class="sidebar-nav-list">
+              <button type="button" class="sidebar-item" id="sb-btn-scan-qr">
+                <span class="sidebar-item-icon" style="font-size:1.05rem;">📷</span>
+                <span class="sidebar-item-text">
+                  <span class="sidebar-item-name">Scan QR ตรวจทันที</span>
+                  <span class="sidebar-item-sub">สแกนรหัสเปิดฟอร์มอัตโนมัติ</span>
+                </span>
+              </button>
+              <button type="button" class="sidebar-item ${activeNav === 'master' ? 'active' : ''}" data-nav-hash="#/master">
+                <span class="sidebar-item-icon" style="font-size:1.05rem;">📋</span>
+                <span class="sidebar-item-text">
+                  <span class="sidebar-item-name">ทะเบียนอุปกรณ์</span>
+                  <span class="sidebar-item-sub">EMMaster_List & พิมพ์ QR</span>
+                </span>
+              </button>
+              <button type="button" class="sidebar-item" id="sb-btn-settings">
+                <span class="sidebar-item-icon" style="font-size:1.05rem;">⚙️</span>
+                <span class="sidebar-item-text">
+                  <span class="sidebar-item-name">ตั้งค่า Google Sheets</span>
+                  <span class="sidebar-item-sub">เชื่อมต่อฐานข้อมูล</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          ${escapeHtml(APP_META.footerText)} 🙂
+        </div>
+      </aside>
+
+      <div class="main-workspace">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" class="menu-toggle-btn" id="btn-open-sidebar" aria-label="เปิดเมนู">☰</button>
+            <div class="topbar-title-wrap">
+              <div class="topbar-title">${topbarTitle}</div>
+              ${topbarSubtitle ? `<div class="topbar-subtitle">${topbarSubtitle}</div>` : ''}
+            </div>
+          </div>
+          <div class="topbar-actions">
+            ${topbarActionsHtml}
+          </div>
+        </header>
+
+        <main class="content-container">
+          ${contentHtml}
+        </main>
+      </div>
+    </div>
+  `;
+
+  // Sidebar open/close bindings
+  const sidebarEl = document.getElementById('app-sidebar');
+  const overlayEl = document.getElementById('sidebar-overlay');
+  const toggleSidebar = (open) => {
+    state.sidebarOpen = open;
+    sidebarEl.classList.toggle('open', open);
+    overlayEl.classList.toggle('open', open);
+  };
+
+  const openBtn = document.getElementById('btn-open-sidebar');
+  if (openBtn) openBtn.addEventListener('click', () => toggleSidebar(true));
+  const closeBtn = document.getElementById('btn-close-sidebar');
+  if (closeBtn) closeBtn.addEventListener('click', () => toggleSidebar(false));
+  if (overlayEl) overlayEl.addEventListener('click', () => toggleSidebar(false));
+
+  // Sidebar navigation bindings
+  appEl.querySelectorAll('[data-nav-hash]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(btn.dataset.navHash));
+  });
+
+  appEl.querySelectorAll('[data-nav-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.searchQuery = '';
+      state.statusFilter = 'all';
+      navigate(`#/cat/${btn.dataset.navCat}`);
+    });
+  });
+
+  document.getElementById('sb-btn-settings').addEventListener('click', () => {
+    toggleSidebar(false);
+    openSettingsModal();
+  });
+
+  document.getElementById('sb-btn-scan-qr').addEventListener('click', () => {
+    toggleSidebar(false);
+    launchQuickQrScan();
+  });
+}
+
+function launchQuickQrScan() {
+  openQrScannerModal(async (scannedCode) => {
+    try {
+      const found = await lookupMasterByCode(scannedCode);
+      if (found) {
+        const matchedCat = getCategoryByEmType(found.EmType, found.Title) || CATEGORIES[0];
+        state.formDraft = {
+          Title: found.Title || scannedCode,
+          Location: found.Location || ''
+        };
+        showToast(`พบอุปกรณ์ ${found.Title} (${matchedCat.shortName})`, 'success');
+        navigate(`#/cat/${matchedCat.id}/new`);
+      } else {
+        const guessedCat = getCategoryByEmType('', scannedCode) || CATEGORIES[0];
+        state.formDraft = { Title: scannedCode };
+        showToast(`ไม่พบรหัส "${scannedCode}" ในทะเบียนหลัก — เปิดฟอร์ม ${guessedCat.shortName}`, 'info');
+        navigate(`#/cat/${guessedCat.id}/new`);
+      }
+    } catch (err) {
+      showToast(`ค้นหารหัส QR ไม่สำเร็จ: ${err.message}`, 'error');
+    }
+  });
+}
+
 /* ==================== ROUTER ==================== */
 function parseRoute() {
   const hash = (window.location.hash || '#/').replace(/^#/, '');
   const parts = hash.split('/').filter(Boolean);
-  if (parts.length === 0) return { view: 'home' };
+  if (parts.length === 0 || parts[0] === 'dashboard') return { view: 'dashboard' };
   if (parts[0] === 'master') return { view: 'master' };
   if (parts[0] === 'cat' && parts[1]) {
     const catId = parts[1];
@@ -149,15 +401,15 @@ function parseRoute() {
     if (parts[2] === 'edit' && parts[3]) return { view: 'form', catId, mode: 'edit', recordId: parts[3] };
     return { view: 'browse', catId };
   }
-  return { view: 'home' };
+  return { view: 'dashboard' };
 }
 
 async function handleRoute() {
   closeModal();
   const route = parseRoute();
 
-  if (route.view === 'home') {
-    await renderHome();
+  if (route.view === 'dashboard') {
+    await renderDashboard();
   } else if (route.view === 'master') {
     await renderMasterScreen();
   } else if (route.view === 'browse') {
@@ -167,151 +419,269 @@ async function handleRoute() {
   } else if (route.view === 'form') {
     await renderFormScreen(route.catId, route.mode, route.recordId);
   } else {
-    await renderHome();
+    await renderDashboard();
   }
 }
 
-/* ==================== HOME SCREEN ==================== */
-async function renderHome() {
+/* ==================== 1. DASHBOARD SCREEN ==================== */
+async function renderDashboard(forceReload = true) {
   state.conn = await detectConnectionMode();
-  renderHomeView(true);
+  renderDashboardView(forceReload && !state.summaryLoaded);
 
-  try {
-    state.summary = await getSummaryCounts();
-  } catch (err) {
-    showToast(`โหลดสรุปข้อมูลไม่สำเร็จ: ${err.message}`, 'error');
+  if (forceReload || !state.summaryLoaded) {
+    try {
+      const [summary, master] = await Promise.all([
+        getSummaryCounts(),
+        listRecords(MASTER_SHEET.sheetName).catch(() => [])
+      ]);
+      state.summary = summary || {};
+      state.summaryLoaded = true;
+      state.masterRecords = master || [];
+    } catch (err) {
+      showToast(`โหลดข้อมูล Dashboard ไม่สำเร็จ: ${err.message}`, 'error');
+    }
   }
-  renderHomeView(false);
+  renderDashboardView(false);
 }
 
-function renderHomeView(isLoading) {
-  const isLive = state.conn.mode !== 'demo';
+function renderDashboardView(isLoading) {
+  let totalInspections = 0;
+  let totalAbnormal = 0;
+  let maxCatCount = 1;
 
-  const cardsHtml = CATEGORIES.map((cat) => {
+  CATEGORIES.forEach((cat) => {
     const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
-    const badges = `
-      <div class="category-badges">
-        <span class="count-chip" title="จำนวนรายการทั้งหมด">${isLoading ? '…' : stat.total}</span>
-        ${stat.abnormal > 0 ? `<span class="count-chip alert" title="พบรายการผิดปกติ">! ${stat.abnormal}</span>` : ''}
-      </div>
-    `;
+    totalInspections += stat.total;
+    totalAbnormal += stat.abnormal;
+    if (stat.total > maxCatCount) maxCatCount = stat.total;
+  });
+
+  const totalNormal = Math.max(0, totalInspections - totalAbnormal);
+  const readinessPct = totalInspections > 0 ? Math.round((totalNormal / totalInspections) * 100) : 100;
+  const abnormalPct = totalInspections > 0 ? Math.round((totalAbnormal / totalInspections) * 100) : 0;
+
+  // Vertical Bar Chart HTML
+  const barColsHtml = CATEGORIES.map((cat) => {
+    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
+    const heightPct = totalInspections > 0 ? Math.max(8, Math.round((stat.total / maxCatCount) * 100)) : 10;
+    const shortLbl = cat.shortName.length > 9 ? cat.shortName.slice(0, 8) + '…' : cat.shortName;
     return `
-      <div class="category-card" data-open-cat="${cat.id}" role="button" tabindex="0">
-        ${badges}
-        <div class="category-thumb-wrap">
-          <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" loading="lazy" />
+      <div class="bar-col" data-open-cat="${cat.id}" title="${escapeHtml(cat.shortName)}: ${stat.total} รายการ (ผิดปกติ ${stat.abnormal})">
+        <div class="bar-val">${isLoading ? '·' : stat.total}</div>
+        <div class="bar-track">
+          <div class="bar-fill ${stat.abnormal > 0 ? 'has-alert' : ''}" style="height:${isLoading ? 15 : heightPct}%;"></div>
         </div>
-        <div class="category-pill-label">${escapeHtml(cat.shortName)}</div>
-        <div class="category-sub">${escapeHtml(cat.thaiName)}</div>
+        <div class="bar-label">${escapeHtml(shortLbl)}</div>
       </div>
     `;
   }).join('');
 
-  appEl.innerHTML = `
-    <div class="home-screen">
-      <header class="home-header">
-        <div class="home-header-title">
-          <span aria-hidden="true">🏠</span>
-          <span>${escapeHtml(APP_META.homeTitle)}</span>
-        </div>
-        <div class="home-header-actions">
-          <button class="icon-pill-btn" id="btn-open-settings" title="ตั้งค่า Google Sheets">
-            ⚙️ <span>Google Sheets</span>
-          </button>
-        </div>
-      </header>
+  // 9 Equipment Category Cards HTML
+  const equipCardsHtml = CATEGORIES.map((cat) => {
+    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
+    const normal = Math.max(0, stat.total - stat.abnormal);
+    const pct = stat.total > 0 ? Math.round((normal / stat.total) * 100) : 100;
+    const statusBadge =
+      stat.total === 0
+        ? '<span class="status-badge neutral">ยังไม่มีบันทึก</span>'
+        : stat.abnormal > 0
+        ? `<span class="status-badge abnormal">ผิดปกติ ${stat.abnormal}</span>`
+        : '<span class="status-badge normal">ปกติทั้งหมด</span>';
 
-      <main class="home-body">
-        <div class="connection-banner">
-          <div class="conn-status">
-            <span class="status-dot ${isLive ? 'live' : ''}"></span>
-            <span>แหล่งข้อมูล: <strong>${escapeHtml(state.conn.label)}</strong> (ไม่ต้องล็อกอิน)</span>
+    return `
+      <div class="equip-card" data-open-cat="${cat.id}" role="button" tabindex="0">
+        <div class="equip-card-top">
+          <div class="equip-icon-box">
+            <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" loading="lazy" />
           </div>
-          <button class="btn btn-yellow btn-sm" id="btn-banner-settings">
-            ${isLive ? 'เปลี่ยนการเชื่อมต่อ' : 'เชื่อมต่อ Google Sheet'}
-          </button>
-        </div>
-
-        <div class="home-quick-bar">
-          <p class="home-subtitle">📌 : ${escapeHtml(APP_META.homeSubtitle)}</p>
-          <div class="quick-actions-row">
-            <button class="btn-qr-home" id="btn-home-scan-qr">
-              📷 Scan QR ตรวจทันที
-            </button>
-            <button class="btn-master-home" id="btn-open-master">
-              📋 ทะเบียนอุปกรณ์
-            </button>
+          <div class="equip-card-meta">
+            <div class="equip-card-name">${escapeHtml(cat.shortName)}</div>
+            <div class="equip-card-thai">${escapeHtml(cat.thaiName)}</div>
           </div>
         </div>
+        <div class="equip-progress-mini">
+          <div class="equip-progress-mini-fill" style="width:${pct}%;${stat.abnormal > 0 ? 'background:var(--coral-500);' : ''}"></div>
+        </div>
+        <div class="equip-card-foot">
+          <span style="font-weight:600;color:var(--text-secondary);">ตรวจแล้ว ${isLoading ? '…' : stat.total} รายการ</span>
+          ${statusBadge}
+        </div>
+      </div>
+    `;
+  }).join('');
 
-        <section class="category-grid" aria-label="หมวดอุปกรณ์ฉุกเฉิน">
-          ${cardsHtml}
-        </section>
-      </main>
+  const contentHtml = `
+    <!-- Row 1: Balance KPI Card + Emerald Readiness Card -->
+    <section class="dash-hero-grid">
+      <div class="soft-card kpi-balance-card">
+        <div class="card-head" style="margin-bottom:0;">
+          <div>
+            <div class="card-title">ภาพรวมการตรวจเช็ก</div>
+            <div class="card-sub">ข้อมูลเรียลไทม์จาก Google Sheets (9 หมวดอุปกรณ์)</div>
+          </div>
+          <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : 'normal'}">
+            ${totalAbnormal > 0 ? `พบผิดปกติ ${totalAbnormal}` : 'สถานะปกติ'}
+          </span>
+        </div>
 
-      <footer class="home-footer">
-        <span>${escapeHtml(APP_META.footerText)}</span>
-        <span aria-hidden="true">🙂</span>
-      </footer>
-    </div>
+        <div class="kpi-big-row">
+          <div>
+            <span class="kpi-big-num">${isLoading ? '…' : totalInspections}</span>
+            <span class="kpi-unit">รายการตรวจ</span>
+          </div>
+          <button type="button" class="btn btn-mint btn-sm" id="btn-dash-refresh">🔄 รีเฟรชข้อมูล</button>
+        </div>
+
+        <div class="kpi-mini-stats">
+          <div class="mini-stat">
+            <div class="mini-stat-label">สถานะปกติ</div>
+            <div class="mini-stat-val emerald">${isLoading ? '·' : totalNormal}</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">ผิดปกติ / ซ่อม</div>
+            <div class="mini-stat-val coral">${isLoading ? '·' : totalAbnormal}</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">ทะเบียนหลัก</div>
+            <div class="mini-stat-val">${isLoading ? '·' : state.masterRecords.length}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="emerald-hero-card">
+        <div class="emerald-card-top">
+          <div>
+            <div style="font-size:0.82rem;opacity:0.9;">ความพร้อมใช้งานอุปกรณ์ฉุกเฉิน</div>
+            <div style="font-size:0.72rem;opacity:0.78;">${escapeHtml(APP_META.organization)}</div>
+          </div>
+          <span class="emerald-chip">● ${state.conn.mode !== 'demo' ? 'Sheets Live' : 'Demo Mode'}</span>
+        </div>
+
+        <div>
+          <div class="emerald-big-pct">${isLoading ? '…' : readinessPct + '%'}</div>
+          <div style="font-size:0.78rem;opacity:0.9;margin-top:2px;">
+            อุปกรณ์พร้อมใช้งาน ${totalNormal} จาก ${totalInspections} รายการตรวจ
+          </div>
+        </div>
+
+        <div class="emerald-bar-track">
+          <div class="emerald-bar-fill" style="width:${readinessPct}%;"></div>
+        </div>
+
+        <div class="emerald-card-actions">
+          <button type="button" class="btn btn-coral btn-sm" id="btn-hero-scan">📷 Scan QR ตรวจทันที</button>
+          <button type="button" class="btn btn-sm" id="btn-hero-master" style="background:rgba(255,255,255,0.22);color:#fff;">
+            📋 ทะเบียนอุปกรณ์
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 2: Analytics Bar Chart + Gauge + Dual Rings -->
+    <section class="dash-charts-grid">
+      <div class="soft-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Analytics — สถิติแยกตามประเภทอุปกรณ์</div>
+            <div class="card-sub">คลิกที่แท่งกราฟเพื่อเปิดดูรายการตรวจของหมวดนั้น</div>
+          </div>
+          <span style="font-size:0.74rem;color:var(--text-muted);">9 หมวด</span>
+        </div>
+        <div class="bar-chart-wrap">
+          ${barColsHtml}
+        </div>
+      </div>
+
+      <div class="dash-right-charts">
+        <div class="soft-card" style="padding:16px 18px;">
+          <div class="card-head" style="margin-bottom:6px;">
+            <div>
+              <div class="card-title">Statistics — อัตราความพร้อมรวม</div>
+              <div class="card-sub">สัดส่วนอุปกรณ์ที่ผ่านการตรวจ</div>
+            </div>
+          </div>
+          ${renderGaugeSvg(readinessPct)}
+        </div>
+
+        <div class="donut-pair">
+          <div class="donut-card">
+            ${renderDonutSvg(readinessPct, '#159862')}
+            <div class="donut-title">สถานะปกติ</div>
+            <div class="donut-sub">${totalNormal} รายการ</div>
+          </div>
+          <div class="donut-card">
+            ${renderDonutSvg(abnormalPct, '#ef636c')}
+            <div class="donut-title">ผิดปกติ / ซ่อม</div>
+            <div class="donut-sub">${totalAbnormal} รายการ</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: All 9 Equipment Categories -->
+    <section>
+      <div class="card-head" style="padding:0 4px;">
+        <div>
+          <div class="card-title" style="font-size:1.05rem;">ประเภทอุปกรณ์ฉุกเฉินทั้ง 9 รายการ</div>
+          <div class="card-sub">เลือกหมวดอุปกรณ์เพื่อดูประวัติ หรือบันทึกการตรวจใหม่</div>
+        </div>
+      </div>
+      <div class="equip-grid">
+        ${equipCardsHtml}
+      </div>
+    </section>
   `;
 
-  appEl.querySelectorAll('[data-open-cat]').forEach((card) => {
+  renderShell({
+    activeNav: 'dashboard',
+    topbarTitle: 'Dashboard',
+    topbarSubtitle: 'ระบบตรวจเช็กอุปกรณ์ฉุกเฉิน (App_Emergency Equipment)',
+    topbarActionsHtml: `
+      <button type="button" class="btn btn-emerald btn-sm" id="btn-top-scan">📷 Scan QR</button>
+      <button type="button" class="icon-btn" id="btn-top-settings" title="ตั้งค่า Google Sheets">⚙️</button>
+    `,
+    contentHtml
+  });
+
+  document.getElementById('btn-top-scan').addEventListener('click', launchQuickQrScan);
+  document.getElementById('btn-hero-scan').addEventListener('click', launchQuickQrScan);
+  document.getElementById('btn-hero-master').addEventListener('click', () => navigate('#/master'));
+  document.getElementById('btn-top-settings').addEventListener('click', openSettingsModal);
+  document.getElementById('btn-dash-refresh').addEventListener('click', () => renderDashboard(true));
+
+  appEl.querySelectorAll('[data-open-cat]').forEach((el) => {
     const go = () => {
       state.searchQuery = '';
       state.statusFilter = 'all';
-      navigate(`#/cat/${card.dataset.openCat}`);
+      navigate(`#/cat/${el.dataset.openCat}`);
     };
-    card.addEventListener('click', go);
-    card.addEventListener('keydown', (e) => {
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         go();
       }
     });
   });
-
-  document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
-  document.getElementById('btn-banner-settings').addEventListener('click', openSettingsModal);
-  document.getElementById('btn-open-master').addEventListener('click', () => navigate('#/master'));
-  document.getElementById('btn-home-scan-qr').addEventListener('click', () => {
-    openQrScannerModal(async (scannedCode) => {
-      try {
-        const found = await lookupMasterByCode(scannedCode);
-        if (found) {
-          const matchedCat = getCategoryByEmType(found.EmType, found.Title) || CATEGORIES[0];
-          state.formDraft = {
-            Title: found.Title || scannedCode,
-            Location: found.Location || ''
-          };
-          showToast(`พบอุปกรณ์ ${found.Title} (${matchedCat.shortName})`, 'success');
-          navigate(`#/cat/${matchedCat.id}/new`);
-        } else {
-          const guessedCat = getCategoryByEmType('', scannedCode) || CATEGORIES[0];
-          state.formDraft = { Title: scannedCode };
-          showToast(`ไม่พบรหัส "${scannedCode}" ในทะเบียนหลัก — เปิดฟอร์ม ${guessedCat.shortName}`, 'info');
-          navigate(`#/cat/${guessedCat.id}/new`);
-        }
-      } catch (err) {
-        showToast(`ค้นหารหัส QR ไม่สำเร็จ: ${err.message}`, 'error');
-      }
-    });
-  });
 }
 
-/* ==================== BROWSE SCREEN ==================== */
+/* ==================== 2. BROWSE SCREEN (9 CATEGORIES) ==================== */
 async function renderBrowseScreen(catId, forceReload = true) {
   const cat = getCategoryById(catId);
-  if (!cat) {
-    navigate('#/');
-    return;
-  }
+  if (!cat) return navigate('#/');
   state.currentCategoryId = catId;
+
+  if (!state.summaryLoaded) {
+    refreshSummaryQuietly();
+  }
 
   if (forceReload) {
     renderBrowseView(cat, true);
     try {
       state.records = await listRecords(cat.sheetName);
+      // Sync summary badge for this category
+      const abn = state.records.filter((r) => r.Status && r.Status !== 'ปกติ').length;
+      state.summary[cat.sheetName] = { total: state.records.length, abnormal: abn };
     } catch (err) {
       state.records = [];
       showToast(`โหลดข้อมูลไม่สำเร็จ: ${err.message}`, 'error');
@@ -354,98 +724,86 @@ function renderBrowseView(cat, isLoading) {
   const filtered = getFilteredRecords();
 
   const itemsHtml = isLoading
-    ? `<div class="empty-state"><div class="spinner dark" style="margin:0 auto 12px;"></div><p>กำลังดึงข้อมูลจาก ${escapeHtml(cat.sheetName)}...</p></div>`
+    ? `<div class="empty-state"><div class="spinner" style="margin:0 auto 12px;"></div><p>กำลังดึงข้อมูลจาก ${escapeHtml(cat.sheetName)}...</p></div>`
     : filtered.length === 0
     ? `
       <div class="empty-state">
         <div style="font-size:2.4rem;">📋</div>
-        <h3>ยังไม่มีรายการตรวจ</h3>
-        <p>กดปุ่ม <strong>+ เพิ่มรายการตรวจ</strong> ด้านบน หรือสแกน QR เพื่อเริ่มบันทึก</p>
-        <button class="btn btn-primary" id="btn-empty-create" style="margin-top:10px;">➕ เพิ่มรายการตรวจใหม่</button>
+        <h3>ยังไม่มีรายการตรวจในหมวด ${escapeHtml(cat.shortName)}</h3>
+        <p>กดปุ่ม <strong>+ บันทึกตรวจใหม่</strong> ด้านบน หรือสแกน QR เพื่อเริ่มบันทึก</p>
+        <button class="btn btn-emerald" id="btn-empty-create" style="margin-top:10px;">➕ เพิ่มรายการตรวจใหม่</button>
       </div>
     `
-    : filtered
-        .map((item) => {
-          const thumb = item.PhotoEqiupment
-            ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
-            : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:4px;background:#fff;" />`;
-          return `
-            <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
-              <div class="record-thumb">${thumb}</div>
-              <div class="record-info">
-                <div class="record-title">
-                  <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
-                  ${getStatusBadgeHtml(item.Status)}
+    : `<div class="record-list">
+        ${filtered
+          .map((item) => {
+            const thumb = item.PhotoEqiupment
+              ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
+              : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
+            return `
+              <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
+                <div class="record-thumb">${thumb}</div>
+                <div class="record-info">
+                  <div class="record-title">
+                    <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
+                    ${getStatusBadgeHtml(item.Status)}
+                  </div>
+                  <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+                  <div class="record-submeta">
+                    📅 ${escapeHtml(item.InspectDate || '-')}
+                    ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
+                  </div>
                 </div>
-                <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
-                <div class="record-submeta">
-                  📅 ${escapeHtml(item.InspectDate || '-')}
-                  ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                </div>
+                <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
               </div>
-              <div style="color:#94a3b8;font-size:1.3rem;">›</div>
-            </div>
-          `;
-        })
-        .join('');
+            `;
+          })
+          .join('')}
+      </div>`;
 
-  appEl.innerHTML = `
-    <div class="module-screen">
-      <header class="top-nav">
-        <div class="top-nav-left">
-          <button class="nav-icon-btn" id="btn-back-home" title="กลับหน้าหลัก">‹</button>
-          <div style="min-width:0;">
-            <div class="top-nav-title">${escapeHtml(cat.screenTitle)}</div>
-            <div class="top-nav-sub">${escapeHtml(cat.thaiName)} (${state.records.length} รายการ)</div>
-          </div>
-        </div>
-        <div class="top-nav-actions">
-          <button class="nav-icon-btn" id="btn-refresh" title="รีเฟรชข้อมูล">🔄</button>
-          <button class="nav-icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>
-          <button class="nav-icon-btn" id="btn-export" title="ส่งออก CSV">📥</button>
-          <button class="nav-icon-btn success" id="btn-create" title="เพิ่มรายการตรวจใหม่">➕</button>
-        </div>
-      </header>
-
-      <div class="toolbar-panel">
-        <div class="search-box">
-          <span>🔍</span>
-          <input
-            type="search"
-            id="search-input"
-            placeholder="ค้นหารหัสอุปกรณ์, สถานที่, ผู้ตรวจ..."
-            value="${escapeHtml(state.searchQuery)}"
-          />
-        </div>
-        <div class="filter-row">
-          <div class="filter-pills">
-            <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด</button>
-            <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
-            <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
-          </div>
-          <span style="font-size:0.78rem;color:var(--text-muted);">แสดง ${filtered.length} รายการ</span>
-        </div>
+  const contentHtml = `
+    <div class="toolbar-card">
+      <div class="search-box">
+        <span>🔍</span>
+        <input
+          type="search"
+          id="search-input"
+          placeholder="ค้นหารหัสอุปกรณ์, สถานที่, ผู้ตรวจ..."
+          value="${escapeHtml(state.searchQuery)}"
+        />
       </div>
-
-      <main class="list-container">
-        ${itemsHtml}
-      </main>
-
-      <div class="bottom-home-bar">
-        <button class="btn-home-yellow" id="btn-bottom-home">🏠 Home</button>
-        <button class="btn btn-primary" id="btn-bottom-add">➕ บันทึกตรวจใหม่</button>
+      <div class="filter-row">
+        <div class="filter-pills">
+          <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด (${state.records.length})</button>
+          <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
+          <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="icon-btn" id="btn-refresh" title="รีเฟรช">🔄</button>
+          <button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>
+          <button type="button" class="icon-btn" id="btn-export" title="ส่งออก CSV">📥</button>
+        </div>
       </div>
     </div>
+
+    ${itemsHtml}
   `;
 
-  document.getElementById('btn-back-home').addEventListener('click', () => navigate('#/'));
-  document.getElementById('btn-bottom-home').addEventListener('click', () => navigate('#/'));
+  renderShell({
+    activeNav: `cat:${cat.id}`,
+    topbarTitle: escapeHtml(cat.shortName),
+    topbarSubtitle: `${escapeHtml(cat.thaiName)} • ชีต: ${escapeHtml(cat.sheetName)}`,
+    topbarActionsHtml: `
+      <button type="button" class="btn btn-emerald btn-sm" id="btn-create">➕ บันทึกตรวจใหม่</button>
+    `,
+    contentHtml
+  });
+
   const goCreate = () => {
     state.formDraft = {};
     navigate(`#/cat/${cat.id}/new`);
   };
   document.getElementById('btn-create').addEventListener('click', goCreate);
-  document.getElementById('btn-bottom-add').addEventListener('click', goCreate);
   const emptyBtn = document.getElementById('btn-empty-create');
   if (emptyBtn) emptyBtn.addEventListener('click', goCreate);
 
@@ -490,7 +848,12 @@ async function renderDetailScreen(catId, recordId) {
 
   let record = state.records.find((r) => String(r.ID) === String(recordId));
   if (!record || state.currentCategoryId !== catId) {
-    appEl.innerHTML = `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดรายละเอียด...</p></div>`;
+    renderShell({
+      activeNav: `cat:${cat.id}`,
+      topbarTitle: escapeHtml(cat.shortName),
+      topbarSubtitle: 'กำลังโหลดรายละเอียด...',
+      contentHtml: `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดรายละเอียด...</p></div>`
+    });
     try {
       state.records = await listRecords(cat.sheetName);
       state.currentCategoryId = catId;
@@ -514,13 +877,13 @@ async function renderDetailScreen(catId, recordId) {
       const val = record[f.key];
       let renderedVal = escapeHtml(val || '-');
       if (f.type === 'status' || f.type === 'check') {
-        renderedVal = val ? getStatusBadgeHtml(val) : '<span style="color:#94a3b8;">-</span>';
+        renderedVal = val ? getStatusBadgeHtml(val) : '<span style="color:var(--text-muted);">-</span>';
       } else if (f.type === 'gps' && val) {
         const cleanCoords = String(val).replace(/\s+/g, '');
         renderedVal = `
           <span>${escapeHtml(val)}</span>
           <a href="https://maps.google.com/?q=${encodeURIComponent(cleanCoords)}" target="_blank" rel="noopener noreferrer"
-             style="margin-left:8px;color:var(--navy);font-weight:600;text-decoration:underline;">
+             style="margin-left:8px;color:var(--emerald-700);font-weight:600;text-decoration:underline;">
             เปิดแผนที่ ↗
           </a>
         `;
@@ -557,58 +920,53 @@ async function renderDetailScreen(catId, recordId) {
     `
     : '';
 
-  appEl.innerHTML = `
-    <div class="module-screen">
-      <header class="top-nav">
-        <div class="top-nav-left">
-          <button class="nav-icon-btn" id="btn-back-list" title="กลับหน้ารายการ">‹</button>
-          <div style="min-width:0;">
-            <div class="top-nav-title">${escapeHtml(cat.screenTitle)}</div>
-            <div class="top-nav-sub">รายละเอียดรายการ #${escapeHtml(record.ID)}</div>
-          </div>
+  const contentHtml = `
+    <div class="detail-hero">
+      <div>
+        <div style="font-size:1.3rem;font-weight:700;">
+          ${escapeHtml(record.Title || '(ไม่ระบุรหัส)')}
         </div>
-        <div class="top-nav-actions">
-          <button class="nav-icon-btn danger" id="btn-delete" title="ลบรายการนี้">🗑️</button>
-          <button class="nav-icon-btn" id="btn-edit" title="แก้ไขรายการนี้">✏️</button>
+        <div style="font-size:0.88rem;opacity:0.92;margin-top:4px;">
+          📍 ${escapeHtml(record.Location || '-')}
         </div>
-      </header>
-
-      <main class="detail-container">
-        <div class="detail-hero">
-          <div>
-            <div style="font-size:1.25rem;font-weight:700;color:var(--navy-dark);">
-              ${escapeHtml(record.Title || '(ไม่ระบุรหัส)')}
-            </div>
-            <div style="font-size:0.88rem;color:var(--text-muted);margin-top:4px;">
-              📍 ${escapeHtml(record.Location || '-')}
-            </div>
-            <div style="font-size:0.82rem;color:#64748b;margin-top:4px;">
-              📅 วันที่ตรวจ: ${escapeHtml(record.InspectDate || '-')}
-            </div>
-          </div>
-          <div>${getStatusBadgeHtml(record.Status)}</div>
+        <div style="font-size:0.8rem;opacity:0.85;margin-top:4px;">
+          📅 วันที่ตรวจ: ${escapeHtml(record.InspectDate || '-')}
+          ${record.InspectorName ? ` • 👤 ${escapeHtml(record.InspectorName)}` : ''}
         </div>
+      </div>
+      <div>${getStatusBadgeHtml(record.Status)}</div>
+    </div>
 
-        ${photosHtml}
+    ${photosHtml}
 
-        <div class="detail-card">
-          ${rowsHtml}
-        </div>
-      </main>
+    <div class="detail-card">
+      ${rowsHtml}
+    </div>
 
-      <div class="bottom-home-bar">
-        <button class="btn-home-yellow" id="btn-bottom-home">🏠 Home</button>
-        <button class="btn btn-primary" id="btn-bottom-edit">✏️ แก้ไขข้อมูล</button>
+    <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
+      <button type="button" class="btn btn-outline" id="btn-back-list">‹ กลับหน้ารายการ</button>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-coral" id="btn-delete-bottom">🗑️ ลบรายการ</button>
+        <button type="button" class="btn btn-emerald" id="btn-edit-bottom">✏️ แก้ไขข้อมูล</button>
       </div>
     </div>
   `;
 
-  document.getElementById('btn-back-list').addEventListener('click', () => navigate(`#/cat/${cat.id}`));
-  document.getElementById('btn-bottom-home').addEventListener('click', () => navigate('#/'));
-  document.getElementById('btn-edit').addEventListener('click', () => navigate(`#/cat/${cat.id}/edit/${record.ID}`));
-  document.getElementById('btn-bottom-edit').addEventListener('click', () => navigate(`#/cat/${cat.id}/edit/${record.ID}`));
+  renderShell({
+    activeNav: `cat:${cat.id}`,
+    topbarTitle: `${escapeHtml(cat.shortName)} — #${escapeHtml(record.ID)}`,
+    topbarSubtitle: escapeHtml(cat.thaiName),
+    topbarActionsHtml: `
+      <button type="button" class="icon-btn" id="btn-top-back" title="กลับหน้ารายการ">‹</button>
+      <button type="button" class="icon-btn coral" id="btn-delete" title="ลบรายการ">🗑️</button>
+      <button type="button" class="icon-btn emerald" id="btn-edit" title="แก้ไขรายการ">✏️</button>
+    `,
+    contentHtml
+  });
 
-  document.getElementById('btn-delete').addEventListener('click', () => {
+  const goBack = () => navigate(`#/cat/${cat.id}`);
+  const goEdit = () => navigate(`#/cat/${cat.id}/edit/${record.ID}`);
+  const doDelete = () => {
     openConfirmModal(
       'ยืนยันการลบรายการ',
       `ต้องการลบรายการตรวจ "${record.Title || record.ID}" ใช่หรือไม่? การลบไม่สามารถย้อนกลับได้`,
@@ -622,7 +980,14 @@ async function renderDetailScreen(catId, recordId) {
         }
       }
     );
-  });
+  };
+
+  document.getElementById('btn-top-back').addEventListener('click', goBack);
+  document.getElementById('btn-back-list').addEventListener('click', goBack);
+  document.getElementById('btn-edit').addEventListener('click', goEdit);
+  document.getElementById('btn-edit-bottom').addEventListener('click', goEdit);
+  document.getElementById('btn-delete').addEventListener('click', doDelete);
+  document.getElementById('btn-delete-bottom').addEventListener('click', doDelete);
 
   appEl.querySelectorAll('[data-lightbox]').forEach((box) => {
     box.addEventListener('click', () => openPhotoLightbox(box.dataset.lightbox, box.dataset.caption));
@@ -664,7 +1029,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     state.formDraft = {};
   }
 
-  // Load master list for autocomplete / QR lookup
   try {
     state.masterRecords = await listRecords(MASTER_SHEET.sheetName);
   } catch {
@@ -727,7 +1091,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
           <div class="input-with-btn">
             <input class="form-input" id="${fid}" name="${escapeHtml(f.key)}" type="text"
               value="${escapeHtml(val)}" placeholder="${escapeHtml(f.placeholder || '')}" />
-            <button type="button" class="btn btn-outline btn-sm" data-get-gps="${escapeHtml(f.key)}">📍 ดึง GPS</button>
+            <button type="button" class="btn btn-mint btn-sm" data-get-gps="${escapeHtml(f.key)}">📍 ดึง GPS</button>
           </div>
         </div>
       `;
@@ -784,30 +1148,14 @@ async function renderFormScreen(catId, mode, recordId = null) {
       return `
         <div class="field-group">
           <label class="field-label">${escapeHtml(f.label)} ${star}</label>
-          <div class="photo-upload-box" data-photo-box="${escapeHtml(f.key)}">
-            ${
-              val
-                ? `<img class="photo-preview-img" src="${escapeHtml(val)}" alt="ตัวอย่างรูป" />`
-                : `<div style="color:var(--text-muted);font-size:0.86rem;">ยังไม่ได้แนบรูปภาพ</div>`
-            }
-            <div class="photo-actions">
-              <label class="btn btn-primary btn-sm" style="margin:0;">
-                📷 ถ่ายรูป / เลือกรูป
-                <input type="file" accept="image/*" capture="environment" data-photo-input="${escapeHtml(f.key)}" style="display:none;" />
-              </label>
-              ${val ? `<button type="button" class="btn btn-outline btn-sm" data-photo-clear="${escapeHtml(f.key)}">ลบรูป</button>` : ''}
-            </div>
-          </div>
+          <div class="photo-upload-box" data-photo-box="${escapeHtml(f.key)}"></div>
         </div>
       `;
     }
 
-    // Default text input (for Title, add datalist from EMMaster_List!)
     const fid = fieldId(f.key);
     const extraDatalist =
-      f.key === 'Title' && state.masterRecords.length
-        ? `list="dl_master_titles"`
-        : '';
+      f.key === 'Title' && state.masterRecords.length ? `list="dl_master_titles"` : '';
 
     return `
       <div class="field-group">
@@ -826,44 +1174,37 @@ async function renderFormScreen(catId, mode, recordId = null) {
     </datalist>
   `;
 
-  appEl.innerHTML = `
-    <div class="module-screen">
-      <header class="top-nav">
-        <div class="top-nav-left">
-          <button class="nav-icon-btn" id="btn-cancel-form" title="ยกเลิก">✕</button>
-          <div style="min-width:0;">
-            <div class="top-nav-title">${mode === 'edit' ? 'แก้ไขรายการ' : 'เพิ่มรายการตรวจ'} — ${escapeHtml(cat.shortName)}</div>
-            <div class="top-nav-sub">${escapeHtml(cat.sheetName)}</div>
-          </div>
-        </div>
-        <div class="top-nav-actions">
-          <button type="button" class="btn-scan-qr-nav" id="btn-form-scan-qr">📷 ScanQR</button>
-          <button type="button" class="nav-icon-btn success" id="btn-top-submit" title="บันทึกข้อมูล">✓</button>
-        </div>
-      </header>
-
-      <main class="form-container">
-        <div class="form-helper-bar">
-          <span style="font-size:0.84rem;color:var(--navy-dark);font-weight:500;">
-            💡 สแกน QR หรือพิมพ์รหัสเพื่อดึงสถานที่อัตโนมัติ
-          </span>
-          <button type="button" class="btn btn-success btn-sm" id="btn-mark-all-ok">✅ ปกติทั้งหมด</button>
-        </div>
-
-        <form id="inspection-form" class="form-card" novalidate>
-          ${masterDatalistHtml}
-          ${cat.fields.map(renderFieldHtml).join('')}
-
-          <div style="display:flex;gap:10px;padding-top:8px;">
-            <button type="button" class="btn btn-outline" id="btn-bottom-cancel" style="flex:1;">ยกเลิก</button>
-            <button type="submit" class="btn btn-success" id="btn-submit-form" style="flex:2;">
-              💾 บันทึกข้อมูล
-            </button>
-          </div>
-        </form>
-      </main>
+  const contentHtml = `
+    <div class="form-helper-bar">
+      <span style="font-size:0.84rem;color:var(--emerald-900);font-weight:500;">
+        💡 สแกน QR หรือพิมพ์รหัสเพื่อดึงสถานที่อัตโนมัติ
+      </span>
+      <button type="button" class="btn btn-emerald btn-sm" id="btn-mark-all-ok">✅ ปกติทั้งหมด</button>
     </div>
+
+    <form id="inspection-form" class="form-card" novalidate>
+      ${masterDatalistHtml}
+      ${cat.fields.map(renderFieldHtml).join('')}
+
+      <div style="display:flex;gap:10px;padding-top:8px;">
+        <button type="button" class="btn btn-outline" id="btn-bottom-cancel" style="flex:1;">ยกเลิก</button>
+        <button type="submit" class="btn btn-emerald" id="btn-submit-form" style="flex:2;">
+          💾 บันทึกข้อมูล
+        </button>
+      </div>
+    </form>
   `;
+
+  renderShell({
+    activeNav: `cat:${cat.id}`,
+    topbarTitle: `${mode === 'edit' ? 'แก้ไขรายการ' : 'บันทึกตรวจใหม่'} — ${escapeHtml(cat.shortName)}`,
+    topbarSubtitle: escapeHtml(cat.sheetName),
+    topbarActionsHtml: `
+      <button type="button" class="btn btn-coral btn-sm" id="btn-form-scan-qr">📷 ScanQR</button>
+      <button type="button" class="icon-btn emerald" id="btn-top-submit" title="บันทึกข้อมูล">✓</button>
+    `,
+    contentHtml
+  });
 
   const goBack = () => {
     if (mode === 'edit' && recordId) {
@@ -872,11 +1213,9 @@ async function renderFormScreen(catId, mode, recordId = null) {
       navigate(`#/cat/${cat.id}`);
     }
   };
-
-  document.getElementById('btn-cancel-form').addEventListener('click', goBack);
   document.getElementById('btn-bottom-cancel').addEventListener('click', goBack);
 
-  // Auto-fill GPS on new form if GPS field exists and is empty
+  // Auto-fill GPS on new form
   if (mode === 'create') {
     const gpsField = cat.fields.find((f) => f.type === 'gps');
     if (gpsField && !formValues[gpsField.key]) {
@@ -886,13 +1225,11 @@ async function renderFormScreen(catId, mode, recordId = null) {
           const inp = document.getElementById(fieldId(gpsField.key));
           if (inp && !inp.value) inp.value = coords;
         })
-        .catch(() => {
-          // Silent on auto-fetch; user can click "ดึง GPS" button manually
-        });
+        .catch(() => {});
     }
   }
 
-  // Title auto-lookup from EMMaster_List when typing/selecting from datalist
+  // Title auto-lookup from EMMaster_List
   const titleInput = document.getElementById(fieldId('Title'));
   const locationInput = document.getElementById(fieldId('Location'));
   if (titleInput && locationInput) {
@@ -923,7 +1260,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   });
 
-  // Mark all checklist fields "ปกติ"
+  // Mark all checklist fields normal
   document.getElementById('btn-mark-all-ok').addEventListener('click', () => {
     cat.fields.forEach((f) => {
       if (f.type === 'check' || f.type === 'status') {
@@ -972,7 +1309,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   });
 
-  // GPS buttons
   appEl.querySelectorAll('[data-get-gps]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const k = btn.dataset.getGps;
@@ -994,7 +1330,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   });
 
-  // Photo inputs
   function bindPhotoBox(fieldKey) {
     const box = appEl.querySelector(`[data-photo-box="${CSS.escape(fieldKey)}"]`);
     if (!box) return;
@@ -1003,10 +1338,10 @@ async function renderFormScreen(catId, mode, recordId = null) {
       ${
         val
           ? `<img class="photo-preview-img" src="${escapeHtml(val)}" alt="ตัวอย่างรูป" />`
-          : `<div style="color:var(--text-muted);font-size:0.86rem;">ยังไม่ได้แนบรูปภาพ</div>`
+          : `<div style="color:var(--text-muted);font-size:0.84rem;">ยังไม่ได้แนบรูปภาพ</div>`
       }
       <div class="photo-actions">
-        <label class="btn btn-primary btn-sm" style="margin:0;">
+        <label class="btn btn-emerald btn-sm" style="margin:0;">
           📷 ${val ? 'เปลี่ยนรูปภาพ' : 'ถ่ายรูป / เลือกรูป'}
           <input type="file" accept="image/*" capture="environment" data-photo-input="${escapeHtml(fieldKey)}" style="display:none;" />
         </label>
@@ -1014,7 +1349,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
       </div>
     `;
 
-    const input = box.querySelector(`[data-photo-input]`);
+    const input = box.querySelector('[data-photo-input]');
     input.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
@@ -1040,24 +1375,17 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
   cat.fields.filter((f) => f.type === 'photo').forEach((f) => bindPhotoBox(f.key));
 
-  // Submit handler
   const formEl = document.getElementById('inspection-form');
   const submitBtn = document.getElementById('btn-submit-form');
   const topSubmitBtn = document.getElementById('btn-top-submit');
 
   async function submitForm() {
-    // Collect input values
     for (const f of cat.fields) {
-      if (f.type === 'check' || f.type === 'status' || f.type === 'photo') {
-        continue;
-      }
+      if (f.type === 'check' || f.type === 'status' || f.type === 'photo') continue;
       const el = document.getElementById(fieldId(f.key));
-      if (el) {
-        formValues[f.key] = el.value.trim();
-      }
+      if (el) formValues[f.key] = el.value.trim();
     }
 
-    // Validate required fields
     for (const f of cat.fields) {
       if (f.required && !String(formValues[f.key] || '').trim()) {
         showToast(`กรุณากรอก "${f.label}"`, 'error');
@@ -1076,10 +1404,12 @@ async function renderFormScreen(catId, mode, recordId = null) {
         await updateRecord(cat.sheetName, recordId, formValues);
         showToast('อัปเดตข้อมูลเรียบร้อยแล้ว', 'success');
         state.records = await listRecords(cat.sheetName);
+        state.summaryLoaded = false;
         navigate(`#/cat/${cat.id}/detail/${recordId}`);
       } else {
         await createRecord(cat.sheetName, formValues);
         showToast('บันทึกการตรวจเรียบร้อยแล้ว', 'success');
+        state.summaryLoaded = false;
         navigate(`#/cat/${cat.id}`);
       }
     } catch (err) {
@@ -1099,7 +1429,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
 /* ==================== MASTER LIST SCREEN (EMMaster_List) ==================== */
 async function renderMasterScreen() {
-  appEl.innerHTML = `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดทะเบียนอุปกรณ์...</p></div>`;
+  renderShell({
+    activeNav: 'master',
+    topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
+    topbarSubtitle: 'EMMaster_List',
+    contentHtml: `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดทะเบียนอุปกรณ์...</p></div>`
+  });
+
   try {
     state.masterRecords = await listRecords(MASTER_SHEET.sheetName);
   } catch (err) {
@@ -1108,57 +1444,47 @@ async function renderMasterScreen() {
   }
 
   const rowsHtml = state.masterRecords.length
-    ? state.masterRecords
-        .map(
-          (item) => `
-      <div class="record-card" style="cursor:default;">
-        <div class="record-info">
-          <div class="record-title">
-            <span>${escapeHtml(item.Title)}</span>
-            ${getStatusBadgeHtml(item.Status || 'ปกติ')}
+    ? `<div class="record-list">
+        ${state.masterRecords
+          .map(
+            (item) => `
+          <div class="record-card" style="cursor:default;">
+            <div class="record-info">
+              <div class="record-title">
+                <span>${escapeHtml(item.Title)}</span>
+                ${getStatusBadgeHtml(item.Status || 'ปกติ')}
+              </div>
+              <div class="record-meta">🏷️ ${escapeHtml(item.EmType || '-')} • 📍 ${escapeHtml(item.Location || '-')}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-mint btn-sm" data-show-qr="${escapeHtml(item.Title)}" data-qr-loc="${escapeHtml(item.Location || '')}">QR</button>
+              <button class="btn btn-coral btn-sm" data-del-master="${escapeHtml(item.ID)}" data-del-title="${escapeHtml(item.Title)}">ลบ</button>
+            </div>
           </div>
-          <div class="record-meta">🏷️ ${escapeHtml(item.EmType || '-')} • 📍 ${escapeHtml(item.Location || '-')}</div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button class="btn btn-outline btn-sm" data-show-qr="${escapeHtml(item.Title)}" data-qr-loc="${escapeHtml(item.Location || '')}">QR</button>
-          <button class="btn btn-danger btn-sm" data-del-master="${escapeHtml(item.ID)}" data-del-title="${escapeHtml(item.Title)}">ลบ</button>
-        </div>
-      </div>
-    `
-        )
-        .join('')
-    : `<div class="empty-state"><h3>ยังไม่มีข้อมูลใน EMMaster_List</h3><p>เพิ่มรหัสอุปกรณ์เพื่อให้ระบบสแกน QR ดึงสถานที่อัตโนมัติ</p></div>`;
+        `
+          )
+          .join('')}
+      </div>`
+    : `<div class="empty-state">
+        <div style="font-size:2.4rem;">📋</div>
+        <h3>ยังไม่มีข้อมูลใน EMMaster_List</h3>
+        <p>เพิ่มรหัสอุปกรณ์เพื่อให้ระบบ Scan QR ดึงสถานที่อัตโนมัติและพิมพ์ QR ติดอุปกรณ์ได้</p>
+        <button class="btn btn-emerald" id="btn-empty-master" style="margin-top:10px;">➕ เพิ่มรหัสอุปกรณ์</button>
+      </div>`;
 
-  appEl.innerHTML = `
-    <div class="module-screen">
-      <header class="top-nav">
-        <div class="top-nav-left">
-          <button class="nav-icon-btn" id="btn-back-home">‹</button>
-          <div>
-            <div class="top-nav-title">EMMaster_List</div>
-            <div class="top-nav-sub">ทะเบียนอุปกรณ์หลัก (${state.masterRecords.length} รายการ)</div>
-          </div>
-        </div>
-        <div class="top-nav-actions">
-          <button class="nav-icon-btn success" id="btn-add-master" title="เพิ่มอุปกรณ์ใหม่">➕</button>
-        </div>
-      </header>
+  renderShell({
+    activeNav: 'master',
+    topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
+    topbarSubtitle: `EMMaster_List (${state.masterRecords.length} รายการ)`,
+    topbarActionsHtml: `
+      <button type="button" class="btn btn-emerald btn-sm" id="btn-add-master">➕ เพิ่มรหัสอุปกรณ์</button>
+    `,
+    contentHtml: rowsHtml
+  });
 
-      <main class="list-container">
-        ${rowsHtml}
-      </main>
-
-      <div class="bottom-home-bar">
-        <button class="btn-home-yellow" id="btn-bottom-home">🏠 Home</button>
-        <button class="btn btn-primary" id="btn-bottom-add-master">➕ เพิ่มรหัสอุปกรณ์</button>
-      </div>
-    </div>
-  `;
-
-  document.getElementById('btn-back-home').addEventListener('click', () => navigate('#/'));
-  document.getElementById('btn-bottom-home').addEventListener('click', () => navigate('#/'));
   document.getElementById('btn-add-master').addEventListener('click', openAddMasterModal);
-  document.getElementById('btn-bottom-add-master').addEventListener('click', openAddMasterModal);
+  const emptyMaster = document.getElementById('btn-empty-master');
+  if (emptyMaster) emptyMaster.addEventListener('click', openAddMasterModal);
 
   appEl.querySelectorAll('[data-show-qr]').forEach((btn) => {
     btn.addEventListener('click', () => openQrPrintModal(btn.dataset.showQr, btn.dataset.qrLoc));
@@ -1199,7 +1525,7 @@ function openQrScannerModal(onDecoded) {
       <div class="modal-card">
         <div class="modal-header">
           <span>📷 สแกน QR Code อุปกรณ์</span>
-          <button class="nav-icon-btn" id="btn-close-qr" style="width:32px;height:32px;">✕</button>
+          <button class="sidebar-close-btn" id="btn-close-qr" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
         <div class="modal-body">
           <div id="qr-reader"></div>
@@ -1210,10 +1536,10 @@ function openQrScannerModal(onDecoded) {
           <hr style="border:none;border-top:1px solid var(--border);margin:4px 0;" />
 
           <div class="field-group">
-            <label class="field-label">หรือพิมพ์ / เลือกรหัสอุปกรณ์ด้วยตนเอง</label>
+            <label class="field-label">หรือพิมพ์รหัสอุปกรณ์ด้วยตนเอง</label>
             <div class="input-with-btn">
               <input type="text" class="form-input" id="manual-qr-input" placeholder="เช่น FE-WH-002" />
-              <button type="button" class="btn btn-primary" id="btn-manual-qr-ok">ตกลง</button>
+              <button type="button" class="btn btn-emerald" id="btn-manual-qr-ok">ตกลง</button>
             </div>
           </div>
         </div>
@@ -1237,7 +1563,6 @@ function openQrScannerModal(onDecoded) {
     if (e.key === 'Enter') submitManual();
   });
 
-  // Start html5-qrcode camera if library loaded
   const msgEl = document.getElementById('qr-camera-msg');
   if (typeof window.Html5Qrcode !== 'undefined') {
     const qr = new window.Html5Qrcode('qr-reader');
@@ -1255,10 +1580,10 @@ function openQrScannerModal(onDecoded) {
         if (msgEl) msgEl.textContent = 'เล็งกล้องไปที่ QR Code บนอุปกรณ์';
       })
       .catch(() => {
-        if (msgEl) msgEl.textContent = 'ไม่พบกล้องหรือไม่ได้รับสิทธิ์ — สามารถพิมพ์รหัสอุปกรณ์ด้านล่างแทนได้ครับ';
+        if (msgEl) msgEl.textContent = 'ไม่พบกล้องหรือไม่ได้รับสิทธิ์ — พิมพ์รหัสอุปกรณ์ด้านล่างแทนได้ครับ';
       });
   } else {
-    if (msgEl) msgEl.textContent = 'โหมดออฟไลน์: พิมพ์รหัสอุปกรณ์ด้านล่างได้เลยครับ';
+    if (msgEl) msgEl.textContent = 'พิมพ์รหัสอุปกรณ์ด้านล่างได้เลยครับ';
   }
 }
 
@@ -1269,12 +1594,12 @@ function openSettingsModal() {
     <div class="modal-backdrop" id="settings-backdrop">
       <div class="modal-card">
         <div class="modal-header">
-          <span>⚙️ เชื่อมต่อ Google Sheets (ไม่ต้องล็อกอิน)</span>
-          <button class="nav-icon-btn" id="btn-close-settings" style="width:32px;height:32px;">✕</button>
+          <span>⚙️ เชื่อมต่อ Google Sheets</span>
+          <button class="sidebar-close-btn" id="btn-close-settings" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
         <div class="modal-body">
-          <div style="font-size:0.88rem;line-height:1.55;color:var(--text-main);">
-            วาง <strong>Google Apps Script Web App URL</strong> เพื่อบันทึกและดึงข้อมูลจาก Google Sheet โดยตรง (หรือตั้งค่า <code>GOOGLE_SCRIPT_URL</code> ใน Vercel Environment Variables เพื่อให้ทุกคนใช้งานอัตโนมัติ)
+          <div style="font-size:0.86rem;line-height:1.55;color:var(--text-secondary);">
+            วาง <strong>Google Apps Script Web App URL</strong> เพื่อเชื่อมต่อฐานข้อมูล Google Sheets โดยไม่ต้องล็อกอิน
           </div>
 
           <div class="field-group">
@@ -1285,22 +1610,11 @@ function openSettingsModal() {
           </div>
 
           <div id="settings-test-result" style="font-size:0.84rem;"></div>
-
-          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:0.82rem;line-height:1.6;">
-            <strong>ขั้นตอนสั้นๆ ใน Google Sheet:</strong>
-            <ol style="margin:6px 0 0 18px;padding:0;">
-              <li>เปิด Google Sheet → <strong>ส่วนขยาย (Extensions) → Apps Script</strong></li>
-              <li>นำโค้ดจากไฟล์ <code>google-apps-script/Code.gs</code> ไปวางแล้วบันทึก</li>
-              <li>เลือกฟังก์ชัน <code>setupSheets</code> แล้วกด <strong>Run</strong> (สร้างครบ 10 แท็บอัตโนมัติ)</li>
-              <li>กด <strong>Deploy → New deployment → Web app</strong> เลือก <em>Execute as: Me</em> และ <em>Who has access: Anyone</em></li>
-              <li>คัดลอก URL ที่ลงท้ายด้วย <code>/exec</code> มาวางในช่องด้านบน</li>
-            </ol>
-          </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-outline btn-sm" id="btn-reset-demo">ใช้โหมดทดลอง</button>
-          <button class="btn btn-outline btn-sm" id="btn-test-conn">ทดสอบการเชื่อมต่อ</button>
-          <button class="btn btn-success btn-sm" id="btn-save-settings">บันทึกและใช้งาน</button>
+          <button class="btn btn-outline btn-sm" id="btn-reset-demo">โหมดทดลอง</button>
+          <button class="btn btn-mint btn-sm" id="btn-test-conn">ทดสอบการเชื่อมต่อ</button>
+          <button class="btn btn-emerald btn-sm" id="btn-save-settings">บันทึกและใช้งาน</button>
         </div>
       </div>
     </div>
@@ -1315,33 +1629,28 @@ function openSettingsModal() {
   const resultEl = document.getElementById('settings-test-result');
 
   document.getElementById('btn-test-conn').addEventListener('click', async () => {
-    resultEl.innerHTML = '<span style="color:var(--navy);">กำลังทดสอบการเชื่อมต่อ...</span>';
+    resultEl.innerHTML = '<span style="color:var(--emerald-700);">กำลังทดสอบการเชื่อมต่อ...</span>';
     const res = await testGoogleScriptUrl(urlInput.value);
     if (res.ok) {
-      resultEl.innerHTML = `<span style="color:var(--success);font-weight:600;">✅ เชื่อมต่อสำเร็จ! พบโครงสร้าง ${res.data.sheets ? res.data.sheets.length : 10} แท็บ</span>`;
+      resultEl.innerHTML = `<span style="color:var(--emerald-700);font-weight:600;">✅ เชื่อมต่อสำเร็จ! พบโครงสร้าง ${res.data.sheets ? res.data.sheets.length : 10} แท็บ</span>`;
     } else {
-      resultEl.innerHTML = `<span style="color:var(--danger);font-weight:600;">❌ ${escapeHtml(res.error)}</span>`;
+      resultEl.innerHTML = `<span style="color:var(--coral-600);font-weight:600;">❌ ${escapeHtml(res.error)}</span>`;
     }
   });
 
   document.getElementById('btn-reset-demo').addEventListener('click', async () => {
     setSavedScriptUrl('');
+    state.summaryLoaded = false;
     closeModal();
-    showToast('สลับกลับไปใช้โหมดทดลอง (LocalStorage)', 'info');
+    showToast('สลับไปใช้โหมดทดลอง (LocalStorage)', 'info');
     await handleRoute();
   });
 
   document.getElementById('btn-save-settings').addEventListener('click', async () => {
-    const val = urlInput.value.trim();
-    if (!val) {
-      setSavedScriptUrl('');
-      closeModal();
-      await handleRoute();
-      return;
-    }
-    setSavedScriptUrl(val);
+    setSavedScriptUrl(urlInput.value.trim());
+    state.summaryLoaded = false;
     closeModal();
-    showToast('บันทึก Google Sheets URL แล้ว กำลังโหลดข้อมูล...', 'success');
+    showToast('บันทึกการตั้งค่าแล้ว กำลังโหลดข้อมูล...', 'success');
     await handleRoute();
   });
 }
@@ -1354,7 +1663,7 @@ function openAddMasterModal() {
       <div class="modal-card">
         <div class="modal-header">
           <span>➕ เพิ่มอุปกรณ์ในทะเบียนหลัก</span>
-          <button class="nav-icon-btn" id="btn-close-master" style="width:32px;height:32px;">✕</button>
+          <button class="sidebar-close-btn" id="btn-close-master" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
         <form id="master-form">
           <div class="modal-body">
@@ -1378,8 +1687,8 @@ function openAddMasterModal() {
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-outline" id="btn-cancel-master">ยกเลิก</button>
-            <button type="submit" class="btn btn-success" id="btn-save-master">บันทึก</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-master">ยกเลิก</button>
+            <button type="submit" class="btn btn-emerald btn-sm" id="btn-save-master">บันทึก</button>
           </div>
         </form>
       </div>
@@ -1424,7 +1733,7 @@ function openQrPrintModal(code, location) {
       <div class="modal-card" style="max-width:360px;">
         <div class="modal-header">
           <span>QR Code: ${escapeHtml(code)}</span>
-          <button class="nav-icon-btn" id="btn-close-qrp" style="width:32px;height:32px;">✕</button>
+          <button class="sidebar-close-btn" id="btn-close-qrp" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
         <div class="modal-body">
           <div class="qr-print-box">
@@ -1435,7 +1744,7 @@ function openQrPrintModal(code, location) {
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline btn-sm" id="btn-close-qrp2">ปิด</button>
-          <button class="btn btn-primary btn-sm" id="btn-print-qr">🖨️ พิมพ์ QR</button>
+          <button class="btn btn-emerald btn-sm" id="btn-print-qr">🖨️ พิมพ์ QR</button>
         </div>
       </div>
     </div>
@@ -1455,10 +1764,10 @@ function openPhotoLightbox(src, caption) {
       <div class="modal-card" style="max-width:680px;">
         <div class="modal-header">
           <span>${escapeHtml(caption || 'รูปภาพ')}</span>
-          <button class="nav-icon-btn" id="btn-close-lb" style="width:32px;height:32px;">✕</button>
+          <button class="sidebar-close-btn" id="btn-close-lb" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
-        <div class="modal-body" style="align-items:center;background:#0f172a;">
-          <img src="${escapeHtml(src)}" alt="${escapeHtml(caption || '')}" style="max-width:100%;max-height:72vh;border-radius:8px;" />
+        <div class="modal-body" style="align-items:center;background:#0f2920;">
+          <img src="${escapeHtml(src)}" alt="${escapeHtml(caption || '')}" style="max-width:100%;max-height:72vh;border-radius:10px;" />
         </div>
       </div>
     </div>
@@ -1474,16 +1783,16 @@ function openConfirmModal(title, message, onConfirm) {
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="confirm-backdrop">
       <div class="modal-card" style="max-width:400px;">
-        <div class="modal-header" style="background:var(--danger);">
+        <div class="modal-header danger">
           <span>${escapeHtml(title)}</span>
-          <button class="nav-icon-btn" id="btn-close-confirm" style="width:32px;height:32px;">✕</button>
+          <button class="sidebar-close-btn" id="btn-close-confirm" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
         <div class="modal-body">
           <p style="margin:0;line-height:1.55;">${escapeHtml(message)}</p>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline btn-sm" id="btn-cancel-confirm">ยกเลิก</button>
-          <button class="btn btn-danger btn-sm" id="btn-ok-confirm">ยืนยันลบ</button>
+          <button class="btn btn-coral btn-sm" id="btn-ok-confirm">ยืนยันลบ</button>
         </div>
       </div>
     </div>
