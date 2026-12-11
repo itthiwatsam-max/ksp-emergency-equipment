@@ -742,10 +742,10 @@ html, body {
   z-index: 1;
 }
 
-/* Analytics Row: Bar Chart + Gauge + Rings */
+/* Statistics Row: Gauge + Dual Rings */
 .dash-charts-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 

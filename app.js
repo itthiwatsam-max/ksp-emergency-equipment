@@ -584,7 +584,6 @@ function renderDashboardView(isLoading) {
   let totalChecked = 0;
   let totalUnchecked = 0;
   let totalAbnormal = 0;
-  let maxBarTotal = 1;
 
   const statsByCat = CATEGORIES.map((cat) => {
     const st = getCategoryMonthlyStat(cat);
@@ -592,8 +591,6 @@ function renderDashboardView(isLoading) {
     totalChecked += st.checkedCount;
     totalUnchecked += st.uncheckedCount;
     totalAbnormal += st.abnormalCount;
-    const barBasis = Math.max(st.totalMaster, st.checkedCount);
-    if (barBasis > maxBarTotal) maxBarTotal = barBasis;
     return { cat, st };
   });
 
@@ -617,25 +614,6 @@ function renderDashboardView(isLoading) {
       `).join('')}
     </div>
   `;
-
-  // Vertical Bar Chart HTML — shows Checked progress % per category
-  const barColsHtml = statsByCat.map(({ cat, st }) => {
-    const heightPct = st.totalMaster > 0
-      ? Math.max(8, st.progressPct)
-      : st.checkedCount > 0 ? 60 : 8;
-    const shortLbl = cat.shortName.length > 9 ? cat.shortName.slice(0, 8) + '…' : cat.shortName;
-    const valLbl = st.totalMaster > 0 ? `${st.checkedCount}/${st.totalMaster}` : `${st.checkedCount}`;
-    return `
-      <div class="bar-col" data-open-cat="${cat.id}"
-        title="${escapeHtml(cat.shortName)}: ตรวจแล้ว ${st.checkedCount} / ยังไม่ตรวจ ${st.uncheckedCount} (ทะเบียน ${st.totalMaster})">
-        <div class="bar-val">${isLoading ? '·' : valLbl}</div>
-        <div class="bar-track">
-          <div class="bar-fill ${st.abnormalCount > 0 ? 'has-alert' : ''}" style="height:${isLoading ? 15 : heightPct}%;"></div>
-        </div>
-        <div class="bar-label">${escapeHtml(shortLbl)}</div>
-      </div>
-    `;
-  }).join('');
 
   // 9 Equipment Category Cards HTML
   const equipCardsHtml = statsByCat.map(({ cat, st }) => {
@@ -746,45 +724,28 @@ function renderDashboardView(isLoading) {
       </div>
     </section>
 
-    <!-- Row 2: Analytics Bar Chart + Gauge + Dual Rings -->
+    <!-- Row 2: Gauge + Dual Rings -->
     <section class="dash-charts-grid">
-      <div class="soft-card">
-        <div class="card-head">
+      <div class="soft-card" style="padding:16px 18px;display:flex;flex-direction:column;justify-content:center;">
+        <div class="card-head" style="margin-bottom:6px;">
           <div>
-            <div class="card-title">Analytics — ตรวจแล้ว / ทั้งหมด แยกตามประเภท</div>
-            <div class="card-sub">คลิกที่แท่งกราฟเพื่อดูรายการที่ตรวจแล้วและยังไม่ตรวจในหมวดนั้น</div>
-          </div>
-          <span style="font-size:0.74rem;color:var(--text-muted);">9 หมวด</span>
-        </div>
-        <div class="bar-chart-scroll">
-          <div class="bar-chart-wrap">
-            ${barColsHtml}
+            <div class="card-title">Statistics — เปอร์เซ็นต์การตรวจเดือนนี้</div>
+            <div class="card-sub">เทียบกับทะเบียนอุปกรณ์ทั้งหมด</div>
           </div>
         </div>
+        ${renderGaugeSvg(progressPct, 'ตรวจครบแล้ว')}
       </div>
 
-      <div class="dash-right-charts">
-        <div class="soft-card" style="padding:16px 18px;">
-          <div class="card-head" style="margin-bottom:6px;">
-            <div>
-              <div class="card-title">Statistics — เปอร์เซ็นต์การตรวจเดือนนี้</div>
-              <div class="card-sub">เทียบกับทะเบียนอุปกรณ์ทั้งหมด</div>
-            </div>
-          </div>
-          ${renderGaugeSvg(progressPct, 'ตรวจครบแล้ว')}
+      <div class="donut-pair">
+        <div class="donut-card" style="justify-content:center;">
+          ${renderDonutSvg(progressPct, '#159862')}
+          <div class="donut-title">ตรวจแล้ว</div>
+          <div class="donut-sub">${completedMaster.toLocaleString()} รายการ</div>
         </div>
-
-        <div class="donut-pair">
-          <div class="donut-card">
-            ${renderDonutSvg(progressPct, '#159862')}
-            <div class="donut-title">ตรวจแล้ว</div>
-            <div class="donut-sub">${completedMaster.toLocaleString()} รายการ</div>
-          </div>
-          <div class="donut-card">
-            ${renderDonutSvg(uncheckedPct, '#f59e0b')}
-            <div class="donut-title">ยังไม่ตรวจ</div>
-            <div class="donut-sub">${totalUnchecked.toLocaleString()} รายการ</div>
-          </div>
+        <div class="donut-card" style="justify-content:center;">
+          ${renderDonutSvg(uncheckedPct, '#f59e0b')}
+          <div class="donut-title">ยังไม่ตรวจ</div>
+          <div class="donut-sub">${totalUnchecked.toLocaleString()} รายการ</div>
         </div>
       </div>
     </section>
