@@ -701,38 +701,48 @@ function renderDashboardView(isLoading) {
     <!-- Month Selector Bar -->
     ${renderMonthBarHtml()}
 
-    <!-- Row 1: KPI Card + Emerald Monthly Progress Card -->
+    <!-- Row 1: Prominent Summary Card + Compact Emerald Widget -->
     <section class="dash-hero-grid">
       <div class="soft-card kpi-balance-card">
         <div class="card-head" style="margin-bottom:0;">
           <div>
-            <div class="card-title">สรุปการตรวจเดือน${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
-            <div class="card-sub">เทียบทะเบียนอุปกรณ์จริงจาก SharePoint (${state.masterRecords.length.toLocaleString()} รายการ)</div>
+            <div class="card-title">📊 สรุปการตรวจเดือน${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
+            <div class="card-sub">เทียบทะเบียนอุปกรณ์ทั้งหมด ${state.masterRecords.length.toLocaleString()} รายการ (${CATEGORIES.length} หมวด)</div>
           </div>
-          <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : totalUnchecked > 0 ? 'repair' : 'normal'}">
-            ${totalAbnormal > 0 ? `พบผิดปกติ ${totalAbnormal}` : totalUnchecked > 0 ? `ค้างตรวจ ${totalUnchecked}` : 'ครบถ้วน'}
+          <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : totalUnchecked > 0 ? 'repair' : 'normal'}" style="font-size:0.82rem;padding:6px 14px;">
+            ${totalAbnormal > 0 ? `⚠️ พบผิดปกติ ${totalAbnormal}` : totalUnchecked > 0 ? `⏳ ค้างตรวจ ${totalUnchecked}` : '✅ ตรวจครบ 100%'}
           </span>
         </div>
 
         <div class="kpi-big-row">
-          <div>
+          <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;">
             <span class="kpi-big-num">${isLoading ? '…' : totalChecked.toLocaleString()}</span>
             <span class="kpi-unit">/ ${totalMasterTracked.toLocaleString()} รายการ</span>
           </div>
           <button type="button" class="btn btn-mint btn-sm" id="btn-dash-refresh">🔄 รีเฟรช</button>
         </div>
 
+        <div class="summary-progress-wrap">
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;font-weight:600;color:var(--text-secondary);">
+            <span>ความคืบหน้าการตรวจประจำเดือน</span>
+            <span style="color:var(--emerald-700);">${isLoading ? '…' : progressPct + '%'}</span>
+          </div>
+          <div class="summary-progress-track">
+            <div class="summary-progress-fill" style="width:${progressPct}%;"></div>
+          </div>
+        </div>
+
         <div class="kpi-mini-stats">
-          <div class="mini-stat">
-            <div class="mini-stat-label">ตรวจแล้ว</div>
+          <div class="mini-stat stat-ok">
+            <div class="mini-stat-label">✅ ตรวจแล้ว</div>
             <div class="mini-stat-val emerald">${isLoading ? '·' : totalChecked.toLocaleString()}</div>
           </div>
-          <div class="mini-stat">
-            <div class="mini-stat-label">ยังไม่ตรวจ</div>
+          <div class="mini-stat stat-pending">
+            <div class="mini-stat-label">⏳ ยังไม่ตรวจ</div>
             <div class="mini-stat-val" style="color:#b45309;">${isLoading ? '·' : totalUnchecked.toLocaleString()}</div>
           </div>
-          <div class="mini-stat">
-            <div class="mini-stat-label">พบผิดปกติ</div>
+          <div class="mini-stat stat-alert">
+            <div class="mini-stat-label">⚠️ พบผิดปกติ</div>
             <div class="mini-stat-val coral">${isLoading ? '·' : totalAbnormal.toLocaleString()}</div>
           </div>
         </div>
@@ -740,17 +750,17 @@ function renderDashboardView(isLoading) {
 
       <div class="emerald-hero-card">
         <div class="emerald-card-top">
-          <div>
-            <div style="font-size:0.82rem;opacity:0.9;">ความคืบหน้าการตรวจประจำเดือน</div>
-            <div style="font-size:0.72rem;opacity:0.78;">${escapeHtml(formatThaiMonth(state.selectedMonth))} • ${escapeHtml(APP_META.organization)}</div>
+          <div style="min-width:0;">
+            <div style="font-size:0.76rem;font-weight:600;opacity:0.95;">ความคืบหน้าประจำเดือน</div>
+            <div style="font-size:0.68rem;opacity:0.8;">${escapeHtml(APP_META.organization)}</div>
           </div>
-          <span class="emerald-chip">● ${state.conn.mode !== 'demo' ? 'Sheets Live' : 'Demo Mode'}</span>
+          <span class="emerald-chip">● ${state.conn.mode !== 'demo' ? 'Sheets Live' : 'Demo'}</span>
         </div>
 
-        <div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
           <div class="emerald-big-pct">${isLoading ? '…' : progressPct + '%'}</div>
-          <div style="font-size:0.78rem;opacity:0.9;margin-top:2px;">
-            ตรวจแล้ว ${completedMaster.toLocaleString()} จาก ${totalMasterTracked.toLocaleString()} อุปกรณ์ • เหลือ ${totalUnchecked.toLocaleString()} รายการ
+          <div style="font-size:0.72rem;opacity:0.92;">
+            ${completedMaster.toLocaleString()} / ${totalMasterTracked.toLocaleString()} รายการ
           </div>
         </div>
 
@@ -759,7 +769,7 @@ function renderDashboardView(isLoading) {
         </div>
 
         <div class="emerald-card-actions">
-          <button type="button" class="btn btn-coral btn-sm" id="btn-hero-scan">📷 Scan QR ตรวจทันที</button>
+          <button type="button" class="btn btn-coral btn-sm" id="btn-hero-scan">📷 Scan QR</button>
           <button type="button" class="btn btn-sm" id="btn-hero-master" style="background:rgba(255,255,255,0.22);color:#fff;">
             📋 ทะเบียน (${state.masterRecords.length})
           </button>

@@ -585,110 +585,176 @@ html, body {
 /* ==================== DASHBOARD GRID (REFERENCE STYLE) ==================== */
 .dash-hero-grid {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: 1.85fr 1fr;
   gap: 16px;
+  align-items: stretch;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .dash-hero-grid {
     grid-template-columns: 1fr;
   }
 }
 
-/* Left KPI Card (inspired by "Balance $500" card) */
+/* Prominent Hero Summary Card */
 .kpi-balance-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
+  padding: 22px 24px;
+  border: 1.5px solid rgba(21, 152, 98, 0.24);
+  box-shadow: 0 14px 36px rgba(13, 74, 52, 0.11), 0 3px 8px rgba(13, 74, 52, 0.05);
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fdfb 100%);
+}
+
+.kpi-balance-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(90deg, #55cca0 0%, #159862 55%, #0b5d3b 100%);
+}
+
+.kpi-balance-card .card-title {
+  font-size: 1.18rem;
+  color: var(--emerald-900);
 }
 
 .kpi-big-row {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
 .kpi-big-num {
-  font-size: 2.35rem;
+  font-size: 2.95rem;
   font-weight: 700;
-  color: var(--text-main);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  color: var(--emerald-900);
+  line-height: 1;
+  letter-spacing: -0.025em;
 }
 
 .kpi-unit {
-  font-size: 0.9rem;
-  font-weight: 500;
-  color: var(--text-muted);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-secondary);
   margin-left: 6px;
+}
+
+.summary-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.summary-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #e1f2ea;
+  overflow: hidden;
+}
+
+.summary-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4ec898 0%, #159862 100%);
+  transition: width 0.45s ease;
 }
 
 .kpi-mini-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  gap: 12px;
+  padding-top: 4px;
 }
 
 .mini-stat {
   background: var(--bg-soft);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--emerald-500);
+}
+
+.mini-stat.stat-ok {
+  background: #eaf8f1;
+  border-color: rgba(21, 152, 98, 0.2);
+  border-left: 4px solid var(--emerald-600);
+}
+
+.mini-stat.stat-pending {
+  background: #fff8eb;
+  border-color: rgba(245, 158, 11, 0.24);
+  border-left: 4px solid var(--amber-500);
+}
+
+.mini-stat.stat-alert {
+  background: #fef1f2;
+  border-color: rgba(239, 99, 108, 0.24);
+  border-left: 4px solid var(--coral-500);
 }
 
 .mini-stat-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .mini-stat-val {
-  font-size: 1.15rem;
+  font-size: 1.48rem;
   font-weight: 700;
-  margin-top: 2px;
+  margin-top: 3px;
+  line-height: 1.1;
 }
 
 .mini-stat-val.emerald { color: var(--emerald-700); }
 .mini-stat-val.coral { color: var(--coral-600); }
 
-/* Right Emerald Wallet-Style Readiness Card (inspired by green card in ref) */
+/* Compact Right Emerald Status Widget (shrunk per user request) */
 .emerald-hero-card {
-  border-radius: var(--radius-xl);
-  padding: 20px 22px;
-  background: linear-gradient(135deg, #4ec898 0%, #1c9f69 48%, #0e6f47 100%);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #4ec898 0%, #1c9f69 52%, #0e6f47 100%);
   color: #ffffff;
-  box-shadow: var(--shadow-emerald);
+  box-shadow: 0 8px 20px rgba(21, 152, 98, 0.22);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   position: relative;
   overflow: hidden;
+  align-self: start;
 }
 
 .emerald-hero-card::before {
   content: '';
   position: absolute;
-  width: 180px;
-  height: 180px;
+  width: 115px;
+  height: 115px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.11);
-  top: -55px;
-  right: -45px;
+  background: rgba(255, 255, 255, 0.1);
+  top: -36px;
+  right: -30px;
   pointer-events: none;
 }
 
 .emerald-hero-card::after {
   content: '';
   position: absolute;
-  width: 110px;
-  height: 110px;
+  width: 72px;
+  height: 72px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
-  bottom: -35px;
-  left: -25px;
+  bottom: -24px;
+  left: -18px;
   pointer-events: none;
 }
 
@@ -696,30 +762,32 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   position: relative;
   z-index: 1;
 }
 
 .emerald-chip {
-  font-size: 0.74rem;
+  font-size: 0.68rem;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.22);
-  padding: 4px 11px;
+  padding: 3px 9px;
   border-radius: 999px;
   backdrop-filter: blur(4px);
+  white-space: nowrap;
 }
 
 .emerald-big-pct {
-  font-size: 2.2rem;
+  font-size: 1.65rem;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.05;
   position: relative;
   z-index: 1;
 }
 
 .emerald-bar-track {
   width: 100%;
-  height: 9px;
+  height: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.25);
   overflow: hidden;
@@ -737,9 +805,14 @@ html, body {
 .emerald-card-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   position: relative;
   z-index: 1;
+}
+
+.emerald-card-actions .btn {
+  padding: 6px 11px;
+  font-size: 0.74rem;
 }
 
 /* Statistics Row: Gauge + Dual Rings */
@@ -1897,24 +1970,25 @@ html, body {
   }
 
   .kpi-balance-card {
-    gap: 10px;
+    gap: 11px;
+    padding: 16px 15px;
   }
 
   .kpi-big-num {
-    font-size: 1.95rem;
+    font-size: 2.25rem;
   }
 
   .kpi-unit {
-    font-size: 0.82rem;
+    font-size: 0.85rem;
   }
 
   .kpi-mini-stats {
     gap: 8px;
-    padding-top: 10px;
+    padding-top: 2px;
   }
 
   .mini-stat {
-    padding: 8px 9px;
+    padding: 9px 8px;
     text-align: center;
   }
 
@@ -1924,28 +1998,28 @@ html, body {
   }
 
   .mini-stat-val {
-    font-size: 1.05rem;
+    font-size: 1.15rem;
   }
 
   .emerald-hero-card {
-    border-radius: 20px;
-    padding: 16px 16px;
-    gap: 10px;
+    border-radius: 16px;
+    padding: 12px 14px;
+    gap: 8px;
   }
 
   .emerald-big-pct {
-    font-size: 1.85rem;
+    font-size: 1.45rem;
   }
 
   .emerald-card-actions {
     display: grid;
     grid-template-columns: 1.25fr 1fr;
-    gap: 8px;
+    gap: 7px;
   }
 
   .emerald-card-actions .btn {
-    padding: 9px 10px;
-    font-size: 0.78rem;
+    padding: 7px 9px;
+    font-size: 0.74rem;
     white-space: nowrap;
   }
 
