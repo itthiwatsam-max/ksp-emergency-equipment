@@ -67,6 +67,12 @@ var SHEET_SCHEMAS = {
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ชุดดับเพลิง', 'หมวกดับเพลิง', 'หมวกผ้าคลุม', 'ถุงมือหนัง', 'รองเท้าบูทดับเพลิง',
     'Status', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+  ],
+  'Fire Monitor': [
+    'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
+    'ตัวล็อกตำแหน่ง ล็อกตำแหน่งได้แน่นหนา', 'คันบังคับ แข็งแรง ควบคุมทิศทางง่าย',
+    'โครงสร้างหลักไม่ชำรุด', 'หน้าแปลน', 'จุดหมุน/ข้อต่อ',
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
   ]
 };
 

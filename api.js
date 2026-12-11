@@ -6,15 +6,87 @@
  *  3. Local Offline/Demo Mode (localStorage pre-seeded with realistic records)
  */
 
-import { CATEGORIES, MASTER_SHEET, matchesCategoryEmType } from './config.js';
+import { CATEGORIES, MASTER_SHEET, DEFAULT_INSPECTORS, matchesCategoryEmType } from './config.js';
 
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzebrWwFLwsa9pq-gZoql5r1t4uA0ThN4TEovK9Du-Grx8qTW4-nEc9waa_G4vfJqAh/exec';
 
 const STORAGE_KEYS = {
   SCRIPT_URL: 'em_equip_google_script_url_v1',
   FORCE_DEMO: 'em_equip_force_demo_v1',
-  LOCAL_DB: 'em_equip_local_db_v1'
+  LOCAL_DB: 'em_equip_local_db_v1',
+  PREVIEW_ALL_CHECKED: 'em_equip_preview_all_checked_v1'
 };
+
+export function isPreviewAllCheckedEnabled() {
+  const val = localStorage.getItem(STORAGE_KEYS.PREVIEW_ALL_CHECKED);
+  return val === null ? true : val === '1';
+}
+
+export function setPreviewAllCheckedEnabled(enabled) {
+  localStorage.setItem(STORAGE_KEYS.PREVIEW_ALL_CHECKED, enabled ? '1' : '0');
+}
+
+const FALLBACK_SAMPLE_ITEMS = {
+  scba: [
+    { Title: 'SCBA-001', EmType: 'SCBA', Location: 'ห้อง Safety' },
+    { Title: 'SCBA-002', EmType: 'SCBA', Location: 'ห้อง Safety' }
+  ],
+  fire_truck: [
+    { Title: 'FT-001', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง' },
+    { Title: 'FT-002', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง' }
+  ],
+  firefighting_suit: Array.from({ length: 11 }, (_, i) => ({
+    Title: `FS-${String(i + 1).padStart(3, '0')}`,
+    EmType: 'FireFighting Suit',
+    Location: 'ห้อง Safety / โรงจอดรถดับเพลิง'
+  })),
+  fire_monitor: Array.from({ length: 16 }, (_, i) => ({
+    Title: `FM-${String(i + 1).padStart(3, '0')}`,
+    EmType: 'Fire Monitor',
+    Location: `จุดติดตั้ง Fire Monitor #${i + 1}`
+  }))
+};
+
+export function buildSimulatedRecordsForCategory(cat, monthStr, masterList) {
+  let items = (masterList || []).filter((m) => matchesCategoryEmType(cat, m.EmType));
+  if (items.length === 0 && FALLBACK_SAMPLE_ITEMS[cat.id]) {
+    items = FALLBACK_SAMPLE_ITEMS[cat.id];
+  }
+  const ym = monthStr || getTodayStr().slice(0, 7);
+
+  return items.map((m, idx) => {
+    const day = String((idx % 10) + 1).padStart(2, '0');
+    const inspector = DEFAULT_INSPECTORS[idx % DEFAULT_INSPECTORS.length];
+    const rec = {
+      ID: `SIM-${cat.id}-${idx + 1}`,
+      _simulated: true,
+      Title: m.Title,
+      Location: m.Location || '-',
+      InspectDate: `${ym}-${day}`,
+      InspectorName: inspector,
+      Status: 'ปกติ',
+      Remark: 'ตรวจสอบเรียบร้อย อุปกรณ์พร้อมใช้งาน (ข้อมูลตัวอย่าง)'
+    };
+
+    cat.fields.forEach((f) => {
+      if (rec[f.key] !== undefined) return;
+      if (f.type === 'check') {
+        rec[f.key] = 'ปกติ';
+      } else if (f.type === 'number') {
+        rec[f.key] = '1';
+      } else if (f.type === 'gps') {
+        rec[f.key] = '17.304521, 102.812430';
+      } else if (f.key === 'Damaged_item_list') {
+        rec[f.key] = 'ไม่มี';
+      } else if (f.type === 'text') {
+        rec[f.key] = 'ครบถ้วน / ปกติ';
+      } else if (f.type === 'photo') {
+        rec[f.key] = '';
+      }
+    });
+    return rec;
+  });
+}
 
 let serverProxyAvailable = null; // null = unchecked, true/false
 let bundledMasterCache = null;

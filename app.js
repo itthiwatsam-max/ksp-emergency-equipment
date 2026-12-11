@@ -19,6 +19,9 @@ import {
   getAllCategoryRecords,
   computeMonthlyCategoryStatus,
   clearDataCache,
+  isPreviewAllCheckedEnabled,
+  setPreviewAllCheckedEnabled,
+  buildSimulatedRecordsForCategory,
   createRecord,
   updateRecord,
   deleteRecord,
@@ -177,9 +180,31 @@ function navigate(hash) {
   }
 }
 
+function getEffectiveRecordsForCategory(cat) {
+  const realRows = state.allRecordsBySheet[cat.sheetName] || [];
+  if (!isPreviewAllCheckedEnabled()) {
+    return realRows;
+  }
+  const simRows = buildSimulatedRecordsForCategory(cat, state.selectedMonth, state.masterRecords);
+  if (!realRows.length) return simRows;
+
+  // Keep real records first; fill remaining equipment with simulated records for selected month
+  const existingKeys = new Set(
+    realRows.map((r) => `${String(r.Title || '').trim().toLowerCase()}|${String(r.Location || '').trim().toLowerCase()}`)
+  );
+  const merged = [...realRows];
+  simRows.forEach((s) => {
+    const key = `${String(s.Title || '').trim().toLowerCase()}|${String(s.Location || '').trim().toLowerCase()}`;
+    if (!existingKeys.has(key)) {
+      merged.push(s);
+    }
+  });
+  return merged;
+}
+
 function getCategoryMonthlyStat(cat) {
-  const sheetRows = state.allRecordsBySheet[cat.sheetName] || [];
-  return computeMonthlyCategoryStatus(cat, state.selectedMonth, sheetRows, state.masterRecords);
+  const effectiveRows = getEffectiveRecordsForCategory(cat);
+  return computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRows, state.masterRecords);
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
@@ -235,6 +260,7 @@ function renderGaugeSvg(percent, captionText = 'ตรวจแล้วปร�
 }
 
 function renderMonthBarHtml() {
+  const isPreview = isPreviewAllCheckedEnabled();
   return `
     <div class="month-bar-card">
       <div style="display:flex;align-items:center;gap:8px;">
@@ -244,13 +270,17 @@ function renderMonthBarHtml() {
           <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
         </div>
       </div>
-      <div class="month-nav-controls">
+      <div class="month-nav-controls" style="flex-wrap:wrap;">
         <button type="button" class="icon-btn" id="btn-month-prev" title="เดือนก่อนหน้า">‹</button>
         <div class="month-input-wrap">
           <input type="month" id="input-month-picker" value="${escapeHtml(state.selectedMonth)}" aria-label="เลือกเดือนและปี" />
         </div>
         <button type="button" class="icon-btn" id="btn-month-next" title="เดือนถัดไป">›</button>
         <button type="button" class="btn btn-mint btn-sm" id="btn-month-today">เดือนนี้</button>
+        <button type="button" class="btn ${isPreview ? 'btn-emerald' : 'btn-outline'} btn-sm" id="btn-toggle-preview"
+          title="สลับระหว่างโหมดตัวอย่างตรวจครบ 100% กับข้อมูลจริงจาก Google Sheets">
+          ${isPreview ? '🧪 โหมดตัวอย่าง 100% (กดเพื่อดูข้อมูลจริง)' : '🧪 โหมดตัวอย่าง 100%'}
+        </button>
       </div>
     </div>
   `;
@@ -261,6 +291,7 @@ function bindMonthBarEvents(onMonthChange) {
   const nextBtn = document.getElementById('btn-month-next');
   const todayBtn = document.getElementById('btn-month-today');
   const picker = document.getElementById('input-month-picker');
+  const previewBtn = document.getElementById('btn-toggle-preview');
 
   if (prevBtn) {
     prevBtn.addEventListener('click', () => {
@@ -286,6 +317,18 @@ function bindMonthBarEvents(onMonthChange) {
         state.selectedMonth = e.target.value;
         onMonthChange();
       }
+    });
+  }
+  if (previewBtn) {
+    previewBtn.addEventListener('click', () => {
+      const next = !isPreviewAllCheckedEnabled();
+      setPreviewAllCheckedEnabled(next);
+      state.browseTab = next ? 'checked' : 'unchecked';
+      showToast(
+        next ? 'เปิดโหมดจำลอง: แสดงข้อมูลตรวจครบ 100% ทุกอุปกรณ์' : 'สลับกลับไปแสดงข้อมูลจริงจาก Google Sheets',
+        'info'
+      );
+      onMonthChange();
     });
   }
 }
@@ -354,7 +397,7 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
           <div>
             <div class="sidebar-section-title">
               <span>2. ประเภทอุปกรณ์</span>
-              <span>9 รายการ</span>
+              <span>${CATEGORIES.length} รายการ</span>
             </div>
             <div class="sidebar-nav-list">
               ${equipmentMenuHtml}
@@ -421,7 +464,7 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
         </button>
         <button type="button" class="mbn-item ${activeNav.startsWith('cat:') ? 'active' : ''}" id="mbn-open-equip">
           <span class="mbn-icon">🧰</span>
-          <span>อุปกรณ์ (9)</span>
+          <span>อุปกรณ์ (${CATEGORIES.length})</span>
         </button>
         <div class="mbn-scan-wrap">
           <button type="button" class="mbn-scan-btn" id="mbn-scan-qr" aria-label="Scan QR ตรวจทันที">📷</button>
@@ -750,11 +793,11 @@ function renderDashboardView(isLoading) {
       </div>
     </section>
 
-    <!-- Row 3: All 9 Equipment Categories -->
+    <!-- Row 3: All Equipment Categories -->
     <section>
       <div class="card-head" style="padding:0 4px;">
         <div>
-          <div class="card-title" style="font-size:1.05rem;">ประเภทอุปกรณ์ฉุกเฉินทั้ง 9 รายการ (อิงตาม EmType)</div>
+          <div class="card-title" style="font-size:1.05rem;">ประเภทอุปกรณ์ฉุกเฉินทั้ง ${CATEGORIES.length} รายการ (อิงตาม EmType)</div>
           <div class="card-sub">กดเลือกหมวดเพื่อดูรายการที่ยังไม่ตรวจและตรวจแล้วประจำเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
         </div>
       </div>
@@ -830,9 +873,10 @@ async function renderBrowseScreen(catId, forceReload = false) {
     state.records = state.allRecordsBySheet[cat.sheetName];
   }
 
-  // If this category has no master items at all, default to 'checked' or 'history'
-  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, state.records, state.masterRecords);
-  if (st.totalMaster === 0 && state.browseTab === 'unchecked') {
+  // Auto-select 'checked' tab if everything is already checked (e.g. Preview 100% mode) or no master items
+  const effectiveRecords = getEffectiveRecordsForCategory(cat);
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords);
+  if ((st.totalMaster === 0 || st.uncheckedCount === 0) && state.browseTab === 'unchecked') {
     state.browseTab = 'checked';
   }
 
@@ -840,7 +884,8 @@ async function renderBrowseScreen(catId, forceReload = false) {
 }
 
 function renderBrowseView(cat, isLoading) {
-  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, state.records, state.masterRecords);
+  const effectiveRecords = getEffectiveRecordsForCategory(cat);
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords);
   const q = state.searchQuery.trim().toLowerCase();
 
   let listContentHtml = '';
@@ -975,7 +1020,7 @@ function renderBrowseView(cat, isLoading) {
     }
   } else {
     // 'history' — all months
-    let list = [...state.records];
+    let list = [...effectiveRecords];
     if (q) {
       list = list.filter((r) => {
         const hay = `${r.Title || ''} ${r.Location || ''} ${r.InspectorName || ''} ${r.Remark || ''}`.toLowerCase();
@@ -1070,7 +1115,7 @@ function renderBrowseView(cat, isLoading) {
       </div>
       <div style="display:flex;justify-content:space-between;font-size:0.75rem;opacity:0.9;">
         <span>ความคืบหน้าประจำเดือน: <strong>${st.progressPct}%</strong></span>
-        <span>ประวัติสะสมทั้งหมด: ${state.records.length} รายการ</span>
+        <span>ประวัติสะสมทั้งหมด: ${effectiveRecords.length} รายการ</span>
       </div>
     </div>
 
@@ -1087,7 +1132,7 @@ function renderBrowseView(cat, isLoading) {
         </button>
         <button type="button" class="view-tab-btn ${state.browseTab === 'history' ? 'active' : ''}" data-browse-tab="history">
           <span>📜 ทั้งหมด</span>
-          <span class="tab-badge">${state.records.length}</span>
+          <span class="tab-badge">${effectiveRecords.length}</span>
         </button>
       </div>
 
@@ -1223,7 +1268,12 @@ async function renderDetailScreen(catId, recordId) {
   const cat = getCategoryById(catId);
   if (!cat) return navigate('#/');
 
-  let record = state.records.find((r) => String(r.ID) === String(recordId));
+  if (!state.masterRecords.length) {
+    state.masterRecords = await getMasterEquipment(false);
+  }
+
+  let effectiveList = getEffectiveRecordsForCategory(cat);
+  let record = effectiveList.find((r) => String(r.ID) === String(recordId));
   if (!record || state.currentCategoryId !== catId) {
     renderShell({
       activeNav: `cat:${cat.id}`,
@@ -1235,7 +1285,8 @@ async function renderDetailScreen(catId, recordId) {
       state.records = await listRecords(cat.sheetName);
       state.allRecordsBySheet[cat.sheetName] = state.records;
       state.currentCategoryId = catId;
-      record = state.records.find((r) => String(r.ID) === String(recordId));
+      effectiveList = getEffectiveRecordsForCategory(cat);
+      record = effectiveList.find((r) => String(r.ID) === String(recordId));
     } catch (err) {
       showToast(`โหลดรายละเอียดไม่สำเร็จ: ${err.message}`, 'error');
     }
@@ -1343,8 +1394,24 @@ async function renderDetailScreen(catId, recordId) {
   });
 
   const goBack = () => navigate(`#/cat/${cat.id}`);
-  const goEdit = () => navigate(`#/cat/${cat.id}/edit/${record.ID}`);
+  const goEdit = () => {
+    if (record._simulated) {
+      state.formDraft = {
+        Title: record.Title,
+        Location: record.Location,
+        InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
+      };
+      showToast('เปิดฟอร์มบันทึกผลตรวจจริงสำหรับอุปกรณ์นี้', 'info');
+      navigate(`#/cat/${cat.id}/new`);
+      return;
+    }
+    navigate(`#/cat/${cat.id}/edit/${record.ID}`);
+  };
   const doDelete = () => {
+    if (record._simulated) {
+      showToast('รายการนี้เป็นข้อมูลตัวอย่าง (กดปิด "โหมดตัวอย่าง 100%" เพื่อดูข้อมูลจริง)', 'info');
+      return;
+    }
     openConfirmModal(
       'ยืนยันการลบรายการ',
       `ต้องการลบรายการตรวจ "${record.Title || record.ID}" ใช่หรือไม่? การลบไม่สามารถย้อนกลับได้`,
@@ -2135,6 +2202,7 @@ function openAddMasterModal() {
     { val: 'SCBA', lbl: 'SCBA (เครื่องช่วยหายใจ)' },
     { val: 'Fire Truck', lbl: 'Fire Truck (รถดับเพลิง)' },
     { val: 'FireFighting Suit', lbl: 'FireFighting Suit (ชุดดับเพลิง)' },
+    { val: 'Fire Monitor', lbl: 'Fire Monitor (ปืนฉีดน้ำดับเพลิงประจำที่)' },
     { val: 'EM10_AED', lbl: 'EM10_AED (เครื่อง AED)' }
   ]
     .map((o) => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.lbl)}</option>`)

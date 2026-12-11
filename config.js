@@ -306,6 +306,33 @@ export const CATEGORIES = [
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'สภาพชุดและอุปกรณ์...' },
       { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
     ]
+  },
+  {
+    id: 'fire_monitor',
+    sheetName: 'Fire Monitor',
+    shortName: 'Fire Monitor',
+    thaiName: 'ปืนฉีดน้ำดับเพลิงประจำที่',
+    screenTitle: 'Fire Monitor',
+    image: './images/fire-monitor.png',
+    masterEmTypes: ['Fire Monitor'],
+    emTypeMatch: ['Fire Monitor', 'FM-'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น FM-001' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น บริเวณถังเก็บน้ำมัน / อาคารผลิต' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ตัวล็อกตำแหน่ง ล็อกตำแหน่งได้แน่นหนา', label: '1. ตัวล็อกตำแหน่ง ล็อกตำแหน่งได้แน่นหนา', type: 'check' },
+      { key: 'คันบังคับ แข็งแรง ควบคุมทิศทางง่าย', label: '2. คันบังคับ แข็งแรง ควบคุมทิศทางง่าย', type: 'check' },
+      { key: 'โครงสร้างหลักไม่ชำรุด', label: '3. โครงสร้างหลักไม่ชำรุด', type: 'check' },
+      { key: 'หน้าแปลน', label: '4. หน้าแปลน', type: 'check' },
+      { key: 'จุดหมุน/ข้อต่อ', label: '5. จุดหมุน/ข้อต่อ', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
   }
 ];
 
