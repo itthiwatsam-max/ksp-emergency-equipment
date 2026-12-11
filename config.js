@@ -68,7 +68,8 @@ export const CATEGORIES = [
     thaiName: 'ป้ายทางออกฉุกเฉิน',
     screenTitle: 'EM02_Fire_Exit',
     image: './images/fire-exit.png',
-    emTypeMatch: ['Fire Exit', 'FE', 'EM02'],
+    masterEmTypes: ['EM08_Fire_Exit', 'Fire Exit'],
+    emTypeMatch: ['EM08_Fire_Exit', 'Fire Exit', 'FE-', 'EM02', 'EM08'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น FE-WH-002' },
@@ -94,7 +95,8 @@ export const CATEGORIES = [
     thaiName: 'ไฟฉุกเฉิน',
     screenTitle: 'EM03_Emergency_Light_Logs',
     image: './images/emergency-light.png',
-    emTypeMatch: ['Emergency Light', 'Emergency light', 'EL', 'EM03'],
+    masterEmTypes: ['EM03_Emergency_Light', 'Emergency Light', 'Emergency light'],
+    emTypeMatch: ['EM03_Emergency_Light', 'Emergency Light', 'Emergency light', 'EL-', 'EM03'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น EL-001' },
@@ -120,7 +122,8 @@ export const CATEGORIES = [
     thaiName: 'สัญญาณแจ้งเหตุเพลิงไหม้',
     screenTitle: 'Manual Pull Station',
     image: './images/manual-pull.png',
-    emTypeMatch: ['Manual Pull', 'Manual Pull Station', 'MP'],
+    masterEmTypes: ['EM01_Fire_Alarm', 'Manual Pull', 'Manual Pull Station'],
+    emTypeMatch: ['EM01_Fire_Alarm', 'Fire_Alarm', 'Manual Pull', 'Manual Pull Station', 'MP-', 'EM01'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น MP-001' },
@@ -145,7 +148,8 @@ export const CATEGORIES = [
     thaiName: 'ตู้สายฉีดน้ำดับเพลิง',
     screenTitle: 'Fire Hose',
     image: './images/fire-hose.png',
-    emTypeMatch: ['Fire Hose', 'FH'],
+    masterEmTypes: ['EM05_Fire_Hose', 'EM07_Fire_Department_Connection', 'Fire Hose'],
+    emTypeMatch: ['EM05_Fire_Hose', 'EM07_Fire_Department_Connection', 'Fire Hose', 'FHC-', 'FH-', 'EM05', 'EM07'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น FH-001' },
@@ -173,7 +177,8 @@ export const CATEGORIES = [
     thaiName: 'ฝักบัวและอ่างล้างตาฉุกเฉิน',
     screenTitle: 'Shower Eye wash',
     image: './images/shower-eyewash.png',
-    emTypeMatch: ['Shower', 'Eyewash', 'Shower Eye wash', 'SE'],
+    masterEmTypes: ['EM04_Emergency_Shower', 'Shower Eye wash', 'Shower & Eye wash'],
+    emTypeMatch: ['EM04_Emergency_Shower', 'Shower', 'Eyewash', 'EW-', 'EM04'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น SE-001' },
@@ -198,7 +203,8 @@ export const CATEGORIES = [
     thaiName: 'ชุดดูดซับสารเคมี',
     screenTitle: 'Chemical Absorbance',
     image: './images/chemical.png',
-    emTypeMatch: ['Chemical', 'Chemical Absorbance', 'CH'],
+    masterEmTypes: ['EM09_Chemical_Absorbance', 'EM06_Chemical Recovery_Equipment_Cabinet', 'Chemical Absorbance', 'วัสดุดูดซับ'],
+    emTypeMatch: ['EM09_Chemical_Absorbance', 'EM06_Chemical', 'Chemical', 'CA-', 'CEC-', 'EM09', 'EM06'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น CH-001' },
@@ -226,6 +232,7 @@ export const CATEGORIES = [
     thaiName: 'เครื่องช่วยหายใจ (SCBA)',
     screenTitle: 'SCBA',
     image: './images/scba.png',
+    masterEmTypes: ['SCBA'],
     emTypeMatch: ['SCBA'],
     hasQR: true,
     fields: [
@@ -255,7 +262,8 @@ export const CATEGORIES = [
     thaiName: 'รถดับเพลิง',
     screenTitle: 'Fire Truck',
     image: './images/fire-truck.png',
-    emTypeMatch: ['Fire Truck', 'Fire Tuck', 'FT'],
+    masterEmTypes: ['Fire Truck', 'Fire Tuck'],
+    emTypeMatch: ['Fire Truck', 'Fire Tuck', 'FT-'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัส / ทะเบียนรถ (Title)', type: 'text', required: true, placeholder: 'เช่น FT-001' },
@@ -280,7 +288,8 @@ export const CATEGORIES = [
     thaiName: 'รายการตรวจชุดดับเพลิง',
     screenTitle: 'FireFighting Suit',
     image: './images/firefighting-suit.svg',
-    emTypeMatch: ['FireFighting Suit', 'Firefighting Suit', 'ชุดดับเพลิง', 'FS'],
+    masterEmTypes: ['FireFighting Suit', 'Firefighting Suit', 'ชุดดับเพลิง'],
+    emTypeMatch: ['FireFighting Suit', 'Firefighting Suit', 'ชุดดับเพลิง', 'FS-'],
     hasQR: true,
     fields: [
       { key: 'Title', label: 'รหัสชุด / ตู้ (Title)', type: 'text', required: true, placeholder: 'เช่น FS-001' },
@@ -308,7 +317,24 @@ export function getCategoryBySheetName(sheetName) {
   return CATEGORIES.find((c) => c.sheetName === sheetName) || null;
 }
 
+export function matchesCategoryEmType(cat, emType) {
+  if (!cat || !emType) return false;
+  const norm = String(emType).trim().toLowerCase();
+  if (Array.isArray(cat.masterEmTypes)) {
+    return cat.masterEmTypes.some((t) => t.trim().toLowerCase() === norm);
+  }
+  return false;
+}
+
 export function getCategoryByEmType(emType, title = '') {
+  const normType = String(emType || '').trim().toLowerCase();
+  if (normType) {
+    for (const cat of CATEGORIES) {
+      if (matchesCategoryEmType(cat, normType)) {
+        return cat;
+      }
+    }
+  }
   const hay = `${emType || ''} ${title || ''}`.toLowerCase();
   for (const cat of CATEGORIES) {
     if (cat.emTypeMatch.some((m) => hay.includes(m.toLowerCase()))) {

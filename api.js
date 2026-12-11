@@ -6,7 +6,7 @@
  *  3. Local Offline/Demo Mode (localStorage pre-seeded with realistic records)
  */
 
-import { CATEGORIES, MASTER_SHEET } from './config.js';
+import { CATEGORIES, MASTER_SHEET, matchesCategoryEmType } from './config.js';
 
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzebrWwFLwsa9pq-gZoql5r1t4uA0ThN4TEovK9Du-Grx8qTW4-nEc9waa_G4vfJqAh/exec';
 
@@ -17,6 +17,211 @@ const STORAGE_KEYS = {
 };
 
 let serverProxyAvailable = null; // null = unchecked, true/false
+let bundledMasterCache = null;
+let mergedMasterCache = null;
+const sheetRecordsCache = new Map();
+
+export function clearDataCache(sheetName = null) {
+  if (sheetName) {
+    sheetRecordsCache.delete(sheetName);
+    if (sheetName === MASTER_SHEET.sheetName) {
+      mergedMasterCache = null;
+    }
+  } else {
+    sheetRecordsCache.clear();
+    mergedMasterCache = null;
+  }
+}
+
+export async function loadBundledMasterList() {
+  if (bundledMasterCache) return bundledMasterCache;
+  try {
+    const res = await fetch('./data/master-equipment.json', { cache: 'force-cache' });
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json)) {
+        bundledMasterCache = json;
+        return bundledMasterCache;
+      }
+    }
+  } catch {
+    // Fallback if offline/missing
+  }
+  bundledMasterCache = [];
+  return bundledMasterCache;
+}
+
+export async function getMasterEquipment(forceRefresh = false) {
+  if (mergedMasterCache && !forceRefresh) {
+    return mergedMasterCache;
+  }
+  const [bundled, remote] = await Promise.all([
+    loadBundledMasterList(),
+    listRecords(MASTER_SHEET.sheetName, forceRefresh).catch(() => [])
+  ]);
+
+  const seen = new Set();
+  const merged = [];
+
+  // Remote Google Sheets records take priority (supports user additions/edits)
+  (remote || []).forEach((item) => {
+    const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
+    seen.add(key);
+    merged.push({ ...item, _source: 'sheet' });
+  });
+
+  // Bundled SharePoint EMMaster_List records (1,657 items)
+  (bundled || []).forEach((item) => {
+    const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push({ ...item, _source: 'sharepoint' });
+    }
+  });
+
+  mergedMasterCache = merged;
+  return merged;
+}
+
+export function extractYearMonth(dateVal) {
+  if (!dateVal) return '';
+  const s = String(dateVal).trim();
+  // YYYY-MM-DD or ISO string
+  const iso = s.match(/^(\d{4})-(\d{1,2})/);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, '0')}`;
+  }
+  // DD/MM/YYYY (including Buddhist Era years >= 2400)
+  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmy) {
+    let year = parseInt(dmy[3], 10);
+    if (year > 2400) year -= 543;
+    return `${year}-${dmy[2].padStart(2, '0')}`;
+  }
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
+  return '';
+}
+
+export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList) {
+  const masterItems = (masterList || []).filter((m) => matchesCategoryEmType(cat, m.EmType));
+  const monthRecords = (records || []).filter((r) => extractYearMonth(r.InspectDate || r.UpdatedAt) === monthStr);
+
+  // Map latest inspection record in this month by normalized Title
+  // Also support Title|Location for duplicate EmIDs in SharePoint
+  const byTitleAndLoc = new Map();
+  const byTitle = new Map();
+
+  monthRecords.forEach((rec) => {
+    const t = String(rec.Title || '').trim().toLowerCase();
+    const l = String(rec.Location || '').trim().toLowerCase();
+    if (!t) return;
+    const tlKey = `${t}|${l}`;
+
+    const prevTL = byTitleAndLoc.get(tlKey);
+    if (!prevTL || String(rec.InspectDate || '') >= String(prevTL.InspectDate || '')) {
+      byTitleAndLoc.set(tlKey, rec);
+    }
+    const prevT = byTitle.get(t);
+    if (!prevT || String(rec.InspectDate || '') >= String(prevT.InspectDate || '')) {
+      byTitle.set(t, rec);
+    }
+  });
+
+  const checkedItems = [];
+  const uncheckedItems = [];
+  const matchedRecordIds = new Set();
+
+  masterItems.forEach((m) => {
+    const t = String(m.Title || '').trim().toLowerCase();
+    const l = String(m.Location || '').trim().toLowerCase();
+    const matchedRec = byTitleAndLoc.get(`${t}|${l}`) || byTitle.get(t) || null;
+    if (matchedRec) {
+      matchedRecordIds.add(String(matchedRec.ID));
+      checkedItems.push({
+        master: m,
+        record: matchedRec,
+        ID: matchedRec.ID,
+        Title: matchedRec.Title || m.Title,
+        Location: matchedRec.Location || m.Location,
+        EmType: m.EmType,
+        InspectDate: matchedRec.InspectDate || '',
+        InspectorName: matchedRec.InspectorName || '',
+        Status: matchedRec.Status || 'ปกติ',
+        PhotoEqiupment: matchedRec.PhotoEqiupment || ''
+      });
+    } else {
+      uncheckedItems.push({
+        master: m,
+        Title: m.Title,
+        Location: m.Location || '',
+        EmType: m.EmType,
+        Status: m.Status || 'ปกติ'
+      });
+    }
+  });
+
+  // Also include ad-hoc inspections recorded this month that are not in masterItems
+  monthRecords.forEach((rec) => {
+    if (!matchedRecordIds.has(String(rec.ID))) {
+      checkedItems.push({
+        master: null,
+        record: rec,
+        ID: rec.ID,
+        Title: rec.Title || '(ไม่ระบุรหัส)',
+        Location: rec.Location || '',
+        EmType: '',
+        InspectDate: rec.InspectDate || '',
+        InspectorName: rec.InspectorName || '',
+        Status: rec.Status || 'ปกติ',
+        PhotoEqiupment: rec.PhotoEqiupment || ''
+      });
+    }
+  });
+
+  const checkedCount = checkedItems.length;
+  const uncheckedCount = uncheckedItems.length;
+  const totalTarget = masterItems.length > 0 ? masterItems.length : checkedCount;
+  const completedMaster = masterItems.length - uncheckedCount;
+  const progressPct = masterItems.length > 0
+    ? Math.round((completedMaster / masterItems.length) * 100)
+    : checkedCount > 0 ? 100 : 0;
+
+  const abnormalCount = checkedItems.filter((c) => c.Status && c.Status !== 'ปกติ').length;
+  const normalCount = checkedCount - abnormalCount;
+
+  return {
+    masterItems,
+    monthRecords,
+    checkedItems,
+    uncheckedItems,
+    totalMaster: masterItems.length,
+    totalTarget,
+    checkedCount,
+    uncheckedCount,
+    normalCount,
+    abnormalCount,
+    progressPct
+  };
+}
+
+export async function getAllCategoryRecords(forceRefresh = false) {
+  const entries = await Promise.all(
+    CATEGORIES.map(async (cat) => {
+      try {
+        const rows = await listRecords(cat.sheetName, forceRefresh);
+        return [cat.sheetName, rows];
+      } catch {
+        return [cat.sheetName, []];
+      }
+    })
+  );
+  return Object.fromEntries(entries);
+}
 
 export function getSavedScriptUrl() {
   if (localStorage.getItem(STORAGE_KEYS.FORCE_DEMO) === '1') {
@@ -216,13 +421,20 @@ async function remotePost(conn, payload) {
   return json.data !== undefined ? json.data : json;
 }
 
-export async function listRecords(sheetName) {
+export async function listRecords(sheetName, forceRefresh = false) {
+  if (!forceRefresh && sheetRecordsCache.has(sheetName)) {
+    return [...sheetRecordsCache.get(sheetName)];
+  }
   const conn = await detectConnectionMode();
+  let rows;
   if (conn.mode === 'demo') {
     const db = readLocalDb();
-    return [...(db[sheetName] || [])];
+    rows = [...(db[sheetName] || [])];
+  } else {
+    rows = await remoteGet(conn, { action: 'list', sheet: sheetName });
   }
-  return await remoteGet(conn, { action: 'list', sheet: sheetName });
+  sheetRecordsCache.set(sheetName, rows || []);
+  return [...(rows || [])];
 }
 
 export async function getSummaryCounts() {
@@ -242,11 +454,12 @@ export async function getSummaryCounts() {
 
 export async function createRecord(sheetName, data) {
   const conn = await detectConnectionMode();
+  let created;
   if (conn.mode === 'demo') {
     const db = readLocalDb();
     const list = db[sheetName] || [];
     const maxId = list.reduce((max, item) => Math.max(max, Number(item.ID) || 0), 0);
-    const created = {
+    created = {
       ...data,
       ID: maxId + 1,
       UpdatedAt: new Date().toISOString()
@@ -254,19 +467,22 @@ export async function createRecord(sheetName, data) {
     list.push(created);
     db[sheetName] = list;
     writeLocalDb(db);
-    return created;
+  } else {
+    created = await remotePost(conn, { action: 'create', sheet: sheetName, data });
   }
-  return await remotePost(conn, { action: 'create', sheet: sheetName, data });
+  clearDataCache(sheetName);
+  return created;
 }
 
 export async function updateRecord(sheetName, id, data) {
   const conn = await detectConnectionMode();
+  let updated;
   if (conn.mode === 'demo') {
     const db = readLocalDb();
     const list = db[sheetName] || [];
     const idx = list.findIndex((item) => String(item.ID) === String(id));
     if (idx < 0) throw new Error('ไม่พบข้อมูลที่ต้องการแก้ไข');
-    const updated = {
+    updated = {
       ...list[idx],
       ...data,
       ID: list[idx].ID,
@@ -275,9 +491,11 @@ export async function updateRecord(sheetName, id, data) {
     list[idx] = updated;
     db[sheetName] = list;
     writeLocalDb(db);
-    return updated;
+  } else {
+    updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data });
   }
-  return await remotePost(conn, { action: 'update', sheet: sheetName, id, data });
+  clearDataCache(sheetName);
+  return updated;
 }
 
 export async function deleteRecord(sheetName, id) {
@@ -287,16 +505,17 @@ export async function deleteRecord(sheetName, id) {
     const list = db[sheetName] || [];
     db[sheetName] = list.filter((item) => String(item.ID) !== String(id));
     writeLocalDb(db);
-    return true;
+  } else {
+    await remotePost(conn, { action: 'delete', sheet: sheetName, id });
   }
-  await remotePost(conn, { action: 'delete', sheet: sheetName, id });
+  clearDataCache(sheetName);
   return true;
 }
 
 export async function lookupMasterByCode(code) {
   const normalized = (code || '').trim().toLowerCase();
   if (!normalized) return null;
-  const masterList = await listRecords(MASTER_SHEET.sheetName);
+  const masterList = await getMasterEquipment();
   return masterList.find((m) => String(m.Title || '').trim().toLowerCase() === normalized) || null;
 }
 

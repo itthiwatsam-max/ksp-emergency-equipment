@@ -5,7 +5,8 @@ import {
   STATUS_CHOICES,
   MASTER_SHEET,
   getCategoryById,
-  getCategoryByEmType
+  getCategoryByEmType,
+  matchesCategoryEmType
 } from './config.js';
 
 import {
@@ -14,7 +15,10 @@ import {
   setSavedScriptUrl,
   testGoogleScriptUrl,
   listRecords,
-  getSummaryCounts,
+  getMasterEquipment,
+  getAllCategoryRecords,
+  computeMonthlyCategoryStatus,
+  clearDataCache,
   createRecord,
   updateRecord,
   deleteRecord,
@@ -26,13 +30,44 @@ const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
 const toastContainer = document.getElementById('toast-container');
 
+function getCurrentMonthStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function formatThaiMonth(ym) {
+  const months = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+  ];
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return ym || '-';
+  const yearBe = parseInt(m[1], 10) + 543;
+  const idx = parseInt(m[2], 10) - 1;
+  return `${months[idx] || m[2]} ${yearBe}`;
+}
+
+function shiftMonth(ym, delta) {
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  const base = m ? new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1 + delta, 1) : new Date();
+  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}`;
+}
+
 const state = {
   conn: { mode: 'demo', label: 'กำลังตรวจสอบ...' },
-  summary: {},
-  summaryLoaded: false,
+  selectedMonth: getCurrentMonthStr(),
+  allRecordsBySheet: {},
+  allDataLoaded: false,
   currentCategoryId: null,
   records: [],
   masterRecords: [],
+  browseTab: 'unchecked', // 'unchecked' | 'checked' | 'history'
+  browseLimit: 60,
+  masterSearch: '',
+  masterTypeFilter: 'all',
+  masterLimit: 60,
   searchQuery: '',
   statusFilter: 'all',
   sortDesc: true,
@@ -63,6 +98,12 @@ function getTodayIso() {
   return `${y}-${m}-${day}`;
 }
 
+function getDefaultInspectDateForMonth(monthStr) {
+  const today = getTodayIso();
+  if (!monthStr || today.startsWith(monthStr)) return today;
+  return `${monthStr}-01`;
+}
+
 function showToast(message, type = 'info') {
   const el = document.createElement('div');
   el.className = `toast ${type}`;
@@ -78,7 +119,7 @@ function showToast(message, type = 'info') {
 function getStatusBadgeHtml(status) {
   const val = String(status || '').trim();
   if (!val) return '<span class="status-badge neutral">ยังไม่ระบุ</span>';
-  if (val === 'ปกติ') return '<span class="status-badge normal">ปกติ</span>';
+  if (val === 'ปกติ' || val === 'ใช้งานได้') return `<span class="status-badge normal">${escapeHtml(val)}</span>`;
   if (val.includes('ซ่อม')) return `<span class="status-badge repair">${escapeHtml(val)}</span>`;
   return `<span class="status-badge abnormal">${escapeHtml(val)}</span>`;
 }
@@ -136,14 +177,9 @@ function navigate(hash) {
   }
 }
 
-async function refreshSummaryQuietly() {
-  try {
-    state.conn = await detectConnectionMode();
-    state.summary = await getSummaryCounts();
-    state.summaryLoaded = true;
-  } catch {
-    // ignore background error
-  }
+function getCategoryMonthlyStat(cat) {
+  const sheetRows = state.allRecordsBySheet[cat.sheetName] || [];
+  return computeMonthlyCategoryStatus(cat, state.selectedMonth, sheetRows, state.masterRecords);
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
@@ -167,7 +203,7 @@ function renderDonutSvg(percent, color) {
   `;
 }
 
-function renderGaugeSvg(percent) {
+function renderGaugeSvg(percent, captionText = 'ตรวจแล้วประจำเดือน') {
   const safePct = Math.max(0, Math.min(100, Math.round(percent)));
   const angleDeg = -90 + (safePct / 100) * 180;
   const r = 64;
@@ -182,13 +218,10 @@ function renderGaugeSvg(percent) {
             <stop offset="100%" stop-color="#117a50"/>
           </linearGradient>
         </defs>
-        <!-- Background Arc -->
         <path d="M 24 86 A 64 64 0 0 1 152 86" fill="none" stroke="#e4f2ec" stroke-width="14" stroke-linecap="round"/>
-        <!-- Value Arc -->
         <path d="M 24 86 A 64 64 0 0 1 152 86" fill="none" stroke="url(#emeraldGaugeGrad)" stroke-width="14" stroke-linecap="round"
           stroke-dasharray="${halfCirc.toFixed(2)}"
           stroke-dashoffset="${offset.toFixed(2)}"/>
-        <!-- Needle -->
         <g transform="translate(88, 86) rotate(${angleDeg})">
           <line x1="0" y1="0" x2="0" y2="-48" stroke="#18362e" stroke-width="3.5" stroke-linecap="round"/>
           <circle cx="0" cy="0" r="6" fill="#159862" stroke="#ffffff" stroke-width="2.5"/>
@@ -196,9 +229,65 @@ function renderGaugeSvg(percent) {
         <text x="16" y="100" font-size="10" fill="#7c968f" font-family="Prompt, sans-serif">0%</text>
         <text x="142" y="100" font-size="10" fill="#7c968f" font-family="Prompt, sans-serif">100%</text>
       </svg>
-      <div style="font-size:1.15rem;font-weight:700;color:var(--emerald-900);margin-top:-6px;">${safePct}% พร้อมใช้งาน</div>
+      <div style="font-size:1.1rem;font-weight:700;color:var(--emerald-900);margin-top:-6px;">${safePct}% ${escapeHtml(captionText)}</div>
     </div>
   `;
+}
+
+function renderMonthBarHtml() {
+  return `
+    <div class="month-bar-card">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="font-size:1.1rem;">📅</span>
+        <div>
+          <div style="font-size:0.86rem;font-weight:700;color:var(--text-main);">รอบตรวจประจำเดือน</div>
+          <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
+        </div>
+      </div>
+      <div class="month-nav-controls">
+        <button type="button" class="icon-btn" id="btn-month-prev" title="เดือนก่อนหน้า">‹</button>
+        <div class="month-input-wrap">
+          <input type="month" id="input-month-picker" value="${escapeHtml(state.selectedMonth)}" aria-label="เลือกเดือนและปี" />
+        </div>
+        <button type="button" class="icon-btn" id="btn-month-next" title="เดือนถัดไป">›</button>
+        <button type="button" class="btn btn-mint btn-sm" id="btn-month-today">เดือนนี้</button>
+      </div>
+    </div>
+  `;
+}
+
+function bindMonthBarEvents(onMonthChange) {
+  const prevBtn = document.getElementById('btn-month-prev');
+  const nextBtn = document.getElementById('btn-month-next');
+  const todayBtn = document.getElementById('btn-month-today');
+  const picker = document.getElementById('input-month-picker');
+
+  if (prevBtn) {
+    prevBtn.addEventListener('click', () => {
+      state.selectedMonth = shiftMonth(state.selectedMonth, -1);
+      onMonthChange();
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener('click', () => {
+      state.selectedMonth = shiftMonth(state.selectedMonth, 1);
+      onMonthChange();
+    });
+  }
+  if (todayBtn) {
+    todayBtn.addEventListener('click', () => {
+      state.selectedMonth = getCurrentMonthStr();
+      onMonthChange();
+    });
+  }
+  if (picker) {
+    picker.addEventListener('change', (e) => {
+      if (e.target.value) {
+        state.selectedMonth = e.target.value;
+        onMonthChange();
+      }
+    });
+  }
 }
 
 /* ==================== PERSISTENT LEFT SIDEBAR SHELL ==================== */
@@ -206,8 +295,9 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
   const isLive = state.conn.mode !== 'demo';
 
   const equipmentMenuHtml = CATEGORIES.map((cat, idx) => {
-    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
+    const stat = getCategoryMonthlyStat(cat);
     const isActive = activeNav === `cat:${cat.id}`;
+    const countLabel = stat.totalMaster > 0 ? `${stat.checkedCount}/${stat.totalMaster}` : `${stat.checkedCount}`;
     return `
       <button type="button" class="sidebar-item ${isActive ? 'active' : ''}" data-nav-cat="${cat.id}">
         <span class="sidebar-item-icon">
@@ -218,8 +308,8 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
           <span class="sidebar-item-sub">${escapeHtml(cat.thaiName)}</span>
         </span>
         <span class="sidebar-item-badges">
-          ${stat.abnormal > 0 ? `<span class="sb-alert">${stat.abnormal}</span>` : ''}
-          <span class="sb-count">${state.summaryLoaded ? stat.total : '·'}</span>
+          ${stat.abnormalCount > 0 ? `<span class="sb-alert">${stat.abnormalCount}</span>` : ''}
+          <span class="sb-count">${state.masterRecords.length > 0 || state.allDataLoaded ? countLabel : '·'}</span>
         </span>
       </button>
     `;
@@ -255,7 +345,7 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
                 <span class="sidebar-item-icon" style="font-size:1.05rem;">📊</span>
                 <span class="sidebar-item-text">
                   <span class="sidebar-item-name">Dashboard</span>
-                  <span class="sidebar-item-sub">สถิติและภาพรวมอุปกรณ์</span>
+                  <span class="sidebar-item-sub">ตรวจแล้ว / ยังไม่ตรวจรายเดือน</span>
                 </span>
               </button>
             </div>
@@ -285,7 +375,7 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
                 <span class="sidebar-item-icon" style="font-size:1.05rem;">📋</span>
                 <span class="sidebar-item-text">
                   <span class="sidebar-item-name">ทะเบียนอุปกรณ์</span>
-                  <span class="sidebar-item-sub">EMMaster_List & พิมพ์ QR</span>
+                  <span class="sidebar-item-sub">EMMaster_List (${state.masterRecords.length})</span>
                 </span>
               </button>
               <button type="button" class="sidebar-item" id="sb-btn-settings">
@@ -349,7 +439,6 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
     </div>
   `;
 
-  // Sidebar open/close bindings
   const sidebarEl = document.getElementById('app-sidebar');
   const overlayEl = document.getElementById('sidebar-overlay');
   const toggleSidebar = (open) => {
@@ -364,7 +453,6 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
   if (closeBtn) closeBtn.addEventListener('click', () => toggleSidebar(false));
   if (overlayEl) overlayEl.addEventListener('click', () => toggleSidebar(false));
 
-  // Mobile Bottom Nav bindings
   appEl.querySelectorAll('[data-mbn-hash]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.mbnHash));
   });
@@ -381,7 +469,6 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
     openSettingsModal();
   });
 
-  // Sidebar navigation bindings
   appEl.querySelectorAll('[data-nav-hash]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.navHash));
   });
@@ -390,6 +477,8 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
     btn.addEventListener('click', () => {
       state.searchQuery = '';
       state.statusFilter = 'all';
+      state.browseLimit = 60;
+      state.browseTab = 'unchecked';
       navigate(`#/cat/${btn.dataset.navCat}`);
     });
   });
@@ -413,13 +502,17 @@ function launchQuickQrScan() {
         const matchedCat = getCategoryByEmType(found.EmType, found.Title) || CATEGORIES[0];
         state.formDraft = {
           Title: found.Title || scannedCode,
-          Location: found.Location || ''
+          Location: found.Location || '',
+          InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
         };
         showToast(`พบอุปกรณ์ ${found.Title} (${matchedCat.shortName})`, 'success');
         navigate(`#/cat/${matchedCat.id}/new`);
       } else {
         const guessedCat = getCategoryByEmType('', scannedCode) || CATEGORIES[0];
-        state.formDraft = { Title: scannedCode };
+        state.formDraft = {
+          Title: scannedCode,
+          InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
+        };
         showToast(`ไม่พบรหัส "${scannedCode}" ในทะเบียนหลัก — เปิดฟอร์ม ${guessedCat.shortName}`, 'info');
         navigate(`#/cat/${guessedCat.id}/new`);
       }
@@ -465,19 +558,20 @@ async function handleRoute() {
 }
 
 /* ==================== 1. DASHBOARD SCREEN ==================== */
-async function renderDashboard(forceReload = true) {
+async function renderDashboard(forceReload = false) {
   state.conn = await detectConnectionMode();
-  renderDashboardView(forceReload && !state.summaryLoaded);
 
-  if (forceReload || !state.summaryLoaded) {
+  // Load master list immediately (bundled JSON is near-instant)
+  if (!state.masterRecords.length || forceReload) {
+    state.masterRecords = await getMasterEquipment(forceReload);
+  }
+
+  renderDashboardView(!state.allDataLoaded || forceReload);
+
+  if (!state.allDataLoaded || forceReload) {
     try {
-      const [summary, master] = await Promise.all([
-        getSummaryCounts(),
-        listRecords(MASTER_SHEET.sheetName).catch(() => [])
-      ]);
-      state.summary = summary || {};
-      state.summaryLoaded = true;
-      state.masterRecords = master || [];
+      state.allRecordsBySheet = await getAllCategoryRecords(forceReload);
+      state.allDataLoaded = true;
     } catch (err) {
       showToast(`โหลดข้อมูล Dashboard ไม่สำเร็จ: ${err.message}`, 'error');
     }
@@ -486,31 +580,57 @@ async function renderDashboard(forceReload = true) {
 }
 
 function renderDashboardView(isLoading) {
-  let totalInspections = 0;
+  let totalMasterTracked = 0;
+  let totalChecked = 0;
+  let totalUnchecked = 0;
   let totalAbnormal = 0;
-  let maxCatCount = 1;
+  let maxBarTotal = 1;
 
-  CATEGORIES.forEach((cat) => {
-    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
-    totalInspections += stat.total;
-    totalAbnormal += stat.abnormal;
-    if (stat.total > maxCatCount) maxCatCount = stat.total;
+  const statsByCat = CATEGORIES.map((cat) => {
+    const st = getCategoryMonthlyStat(cat);
+    totalMasterTracked += st.totalMaster;
+    totalChecked += st.checkedCount;
+    totalUnchecked += st.uncheckedCount;
+    totalAbnormal += st.abnormalCount;
+    const barBasis = Math.max(st.totalMaster, st.checkedCount);
+    if (barBasis > maxBarTotal) maxBarTotal = barBasis;
+    return { cat, st };
   });
 
-  const totalNormal = Math.max(0, totalInspections - totalAbnormal);
-  const readinessPct = totalInspections > 0 ? Math.round((totalNormal / totalInspections) * 100) : 100;
-  const abnormalPct = totalInspections > 0 ? Math.round((totalAbnormal / totalInspections) * 100) : 0;
+  const completedMaster = Math.max(0, totalMasterTracked - totalUnchecked);
+  const progressPct = totalMasterTracked > 0
+    ? Math.round((completedMaster / totalMasterTracked) * 100)
+    : totalChecked > 0 ? 100 : 0;
+  const uncheckedPct = Math.max(0, 100 - progressPct);
 
-  // Vertical Bar Chart HTML
-  const barColsHtml = CATEGORIES.map((cat) => {
-    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
-    const heightPct = totalInspections > 0 ? Math.max(8, Math.round((stat.total / maxCatCount) * 100)) : 10;
+  // Mobile Quick-Access Strip (hidden on desktop)
+  const mobileQuickStripHtml = `
+    <div class="mobile-quick-strip" aria-label="ทางลัดประเภทอุปกรณ์">
+      ${statsByCat.map(({ cat, st }) => `
+        <button type="button" class="mq-chip" data-open-cat="${cat.id}">
+          <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" />
+          <span>${escapeHtml(cat.shortName)}</span>
+          <span class="mq-chip-cnt ${st.abnormalCount > 0 ? 'alert' : ''}">
+            ${st.totalMaster > 0 ? `${st.checkedCount}/${st.totalMaster}` : st.checkedCount}
+          </span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+
+  // Vertical Bar Chart HTML — shows Checked progress % per category
+  const barColsHtml = statsByCat.map(({ cat, st }) => {
+    const heightPct = st.totalMaster > 0
+      ? Math.max(8, st.progressPct)
+      : st.checkedCount > 0 ? 60 : 8;
     const shortLbl = cat.shortName.length > 9 ? cat.shortName.slice(0, 8) + '…' : cat.shortName;
+    const valLbl = st.totalMaster > 0 ? `${st.checkedCount}/${st.totalMaster}` : `${st.checkedCount}`;
     return `
-      <div class="bar-col" data-open-cat="${cat.id}" title="${escapeHtml(cat.shortName)}: ${stat.total} รายการ (ผิดปกติ ${stat.abnormal})">
-        <div class="bar-val">${isLoading ? '·' : stat.total}</div>
+      <div class="bar-col" data-open-cat="${cat.id}"
+        title="${escapeHtml(cat.shortName)}: ตรวจแล้ว ${st.checkedCount} / ยังไม่ตรวจ ${st.uncheckedCount} (ทะเบียน ${st.totalMaster})">
+        <div class="bar-val">${isLoading ? '·' : valLbl}</div>
         <div class="bar-track">
-          <div class="bar-fill ${stat.abnormal > 0 ? 'has-alert' : ''}" style="height:${isLoading ? 15 : heightPct}%;"></div>
+          <div class="bar-fill ${st.abnormalCount > 0 ? 'has-alert' : ''}" style="height:${isLoading ? 15 : heightPct}%;"></div>
         </div>
         <div class="bar-label">${escapeHtml(shortLbl)}</div>
       </div>
@@ -518,16 +638,17 @@ function renderDashboardView(isLoading) {
   }).join('');
 
   // 9 Equipment Category Cards HTML
-  const equipCardsHtml = CATEGORIES.map((cat) => {
-    const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
-    const normal = Math.max(0, stat.total - stat.abnormal);
-    const pct = stat.total > 0 ? Math.round((normal / stat.total) * 100) : 100;
-    const statusBadge =
-      stat.total === 0
-        ? '<span class="status-badge neutral">ยังไม่มีบันทึก</span>'
-        : stat.abnormal > 0
-        ? `<span class="status-badge abnormal">ผิดปกติ ${stat.abnormal}</span>`
-        : '<span class="status-badge normal">ปกติทั้งหมด</span>';
+  const equipCardsHtml = statsByCat.map(({ cat, st }) => {
+    let statusBadge;
+    if (st.totalMaster === 0 && st.checkedCount === 0) {
+      statusBadge = '<span class="status-badge neutral">ยังไม่มีทะเบียน</span>';
+    } else if (st.abnormalCount > 0) {
+      statusBadge = `<span class="status-badge abnormal">ผิดปกติ ${st.abnormalCount}</span>`;
+    } else if (st.uncheckedCount > 0) {
+      statusBadge = `<span class="status-badge repair">ยังไม่ตรวจ ${st.uncheckedCount}</span>`;
+    } else {
+      statusBadge = '<span class="status-badge normal">ตรวจครบ 100%</span>';
+    }
 
     return `
       <div class="equip-card" data-open-cat="${cat.id}" role="button" tabindex="0">
@@ -541,68 +662,57 @@ function renderDashboardView(isLoading) {
           </div>
         </div>
         <div class="equip-progress-mini">
-          <div class="equip-progress-mini-fill" style="width:${pct}%;${stat.abnormal > 0 ? 'background:var(--coral-500);' : ''}"></div>
+          <div class="equip-progress-mini-fill" style="width:${st.progressPct}%;${st.abnormalCount > 0 ? 'background:var(--coral-500);' : ''}"></div>
         </div>
         <div class="equip-card-foot">
-          <span style="font-weight:600;color:var(--text-secondary);">ตรวจแล้ว ${isLoading ? '…' : stat.total} รายการ</span>
+          <span style="font-weight:600;color:var(--text-secondary);">
+            ตรวจแล้ว ${isLoading ? '…' : st.checkedCount}${st.totalMaster > 0 ? ` / ${st.totalMaster}` : ''}
+          </span>
           ${statusBadge}
         </div>
       </div>
     `;
   }).join('');
 
-  // Mobile Quick-Access Strip (hidden on desktop)
-  const mobileQuickStripHtml = `
-    <div class="mobile-quick-strip" aria-label="ทางลัดประเภทอุปกรณ์">
-      ${CATEGORIES.map((cat) => {
-        const stat = state.summary[cat.sheetName] || { total: 0, abnormal: 0 };
-        return `
-          <button type="button" class="mq-chip" data-open-cat="${cat.id}">
-            <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" />
-            <span>${escapeHtml(cat.shortName)}</span>
-            <span class="mq-chip-cnt ${stat.abnormal > 0 ? 'alert' : ''}">${isLoading ? '·' : stat.total}</span>
-          </button>
-        `;
-      }).join('')}
-    </div>
-  `;
-
   const contentHtml = `
     ${mobileQuickStripHtml}
 
-    <!-- Row 1: Balance KPI Card + Emerald Readiness Card -->
+    <!-- Month Selector Bar -->
+    ${renderMonthBarHtml()}
+
+    <!-- Row 1: KPI Card + Emerald Monthly Progress Card -->
     <section class="dash-hero-grid">
       <div class="soft-card kpi-balance-card">
         <div class="card-head" style="margin-bottom:0;">
           <div>
-            <div class="card-title">ภาพรวมการตรวจเช็ก</div>
-            <div class="card-sub">ข้อมูลเรียลไทม์จาก Google Sheets (9 หมวดอุปกรณ์)</div>
+            <div class="card-title">สรุปการตรวจเดือน${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
+            <div class="card-sub">เทียบทะเบียนอุปกรณ์จริงจาก SharePoint (${state.masterRecords.length.toLocaleString()} รายการ)</div>
           </div>
-          <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : 'normal'}">
-            ${totalAbnormal > 0 ? `พบผิดปกติ ${totalAbnormal}` : 'สถานะปกติ'}
+          <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : totalUnchecked > 0 ? 'repair' : 'normal'}">
+            ${totalAbnormal > 0 ? `พบผิดปกติ ${totalAbnormal}` : totalUnchecked > 0 ? `ค้างตรวจ ${totalUnchecked}` : 'ครบถ้วน'}
           </span>
         </div>
 
         <div class="kpi-big-row">
           <div>
-            <span class="kpi-big-num">${isLoading ? '…' : totalInspections}</span>
-            <span class="kpi-unit">รายการตรวจ</span>
+            <span class="kpi-big-num">${isLoading ? '…' : totalChecked.toLocaleString()}</span>
+            <span class="kpi-unit">/ ${totalMasterTracked.toLocaleString()} รายการ</span>
           </div>
-          <button type="button" class="btn btn-mint btn-sm" id="btn-dash-refresh">🔄 รีเฟรชข้อมูล</button>
+          <button type="button" class="btn btn-mint btn-sm" id="btn-dash-refresh">🔄 รีเฟรช</button>
         </div>
 
         <div class="kpi-mini-stats">
           <div class="mini-stat">
-            <div class="mini-stat-label">สถานะปกติ</div>
-            <div class="mini-stat-val emerald">${isLoading ? '·' : totalNormal}</div>
+            <div class="mini-stat-label">ตรวจแล้ว</div>
+            <div class="mini-stat-val emerald">${isLoading ? '·' : totalChecked.toLocaleString()}</div>
           </div>
           <div class="mini-stat">
-            <div class="mini-stat-label">ผิดปกติ / ซ่อม</div>
-            <div class="mini-stat-val coral">${isLoading ? '·' : totalAbnormal}</div>
+            <div class="mini-stat-label">ยังไม่ตรวจ</div>
+            <div class="mini-stat-val" style="color:#b45309;">${isLoading ? '·' : totalUnchecked.toLocaleString()}</div>
           </div>
           <div class="mini-stat">
-            <div class="mini-stat-label">ทะเบียนหลัก</div>
-            <div class="mini-stat-val">${isLoading ? '·' : state.masterRecords.length}</div>
+            <div class="mini-stat-label">พบผิดปกติ</div>
+            <div class="mini-stat-val coral">${isLoading ? '·' : totalAbnormal.toLocaleString()}</div>
           </div>
         </div>
       </div>
@@ -610,27 +720,27 @@ function renderDashboardView(isLoading) {
       <div class="emerald-hero-card">
         <div class="emerald-card-top">
           <div>
-            <div style="font-size:0.82rem;opacity:0.9;">ความพร้อมใช้งานอุปกรณ์ฉุกเฉิน</div>
-            <div style="font-size:0.72rem;opacity:0.78;">${escapeHtml(APP_META.organization)}</div>
+            <div style="font-size:0.82rem;opacity:0.9;">ความคืบหน้าการตรวจประจำเดือน</div>
+            <div style="font-size:0.72rem;opacity:0.78;">${escapeHtml(formatThaiMonth(state.selectedMonth))} • ${escapeHtml(APP_META.organization)}</div>
           </div>
           <span class="emerald-chip">● ${state.conn.mode !== 'demo' ? 'Sheets Live' : 'Demo Mode'}</span>
         </div>
 
         <div>
-          <div class="emerald-big-pct">${isLoading ? '…' : readinessPct + '%'}</div>
+          <div class="emerald-big-pct">${isLoading ? '…' : progressPct + '%'}</div>
           <div style="font-size:0.78rem;opacity:0.9;margin-top:2px;">
-            อุปกรณ์พร้อมใช้งาน ${totalNormal} จาก ${totalInspections} รายการตรวจ
+            ตรวจแล้ว ${completedMaster.toLocaleString()} จาก ${totalMasterTracked.toLocaleString()} อุปกรณ์ • เหลือ ${totalUnchecked.toLocaleString()} รายการ
           </div>
         </div>
 
         <div class="emerald-bar-track">
-          <div class="emerald-bar-fill" style="width:${readinessPct}%;"></div>
+          <div class="emerald-bar-fill" style="width:${progressPct}%;"></div>
         </div>
 
         <div class="emerald-card-actions">
           <button type="button" class="btn btn-coral btn-sm" id="btn-hero-scan">📷 Scan QR ตรวจทันที</button>
           <button type="button" class="btn btn-sm" id="btn-hero-master" style="background:rgba(255,255,255,0.22);color:#fff;">
-            📋 ทะเบียนอุปกรณ์
+            📋 ทะเบียน (${state.masterRecords.length})
           </button>
         </div>
       </div>
@@ -641,8 +751,8 @@ function renderDashboardView(isLoading) {
       <div class="soft-card">
         <div class="card-head">
           <div>
-            <div class="card-title">Analytics — สถิติแยกตามประเภทอุปกรณ์</div>
-            <div class="card-sub">คลิกที่แท่งกราฟเพื่อเปิดดูรายการตรวจของหมวดนั้น</div>
+            <div class="card-title">Analytics — ตรวจแล้ว / ทั้งหมด แยกตามประเภท</div>
+            <div class="card-sub">คลิกที่แท่งกราฟเพื่อดูรายการที่ตรวจแล้วและยังไม่ตรวจในหมวดนั้น</div>
           </div>
           <span style="font-size:0.74rem;color:var(--text-muted);">9 หมวด</span>
         </div>
@@ -657,23 +767,23 @@ function renderDashboardView(isLoading) {
         <div class="soft-card" style="padding:16px 18px;">
           <div class="card-head" style="margin-bottom:6px;">
             <div>
-              <div class="card-title">Statistics — อัตราความพร้อมรวม</div>
-              <div class="card-sub">สัดส่วนอุปกรณ์ที่ผ่านการตรวจ</div>
+              <div class="card-title">Statistics — เปอร์เซ็นต์การตรวจเดือนนี้</div>
+              <div class="card-sub">เทียบกับทะเบียนอุปกรณ์ทั้งหมด</div>
             </div>
           </div>
-          ${renderGaugeSvg(readinessPct)}
+          ${renderGaugeSvg(progressPct, 'ตรวจครบแล้ว')}
         </div>
 
         <div class="donut-pair">
           <div class="donut-card">
-            ${renderDonutSvg(readinessPct, '#159862')}
-            <div class="donut-title">สถานะปกติ</div>
-            <div class="donut-sub">${totalNormal} รายการ</div>
+            ${renderDonutSvg(progressPct, '#159862')}
+            <div class="donut-title">ตรวจแล้ว</div>
+            <div class="donut-sub">${completedMaster.toLocaleString()} รายการ</div>
           </div>
           <div class="donut-card">
-            ${renderDonutSvg(abnormalPct, '#ef636c')}
-            <div class="donut-title">ผิดปกติ / ซ่อม</div>
-            <div class="donut-sub">${totalAbnormal} รายการ</div>
+            ${renderDonutSvg(uncheckedPct, '#f59e0b')}
+            <div class="donut-title">ยังไม่ตรวจ</div>
+            <div class="donut-sub">${totalUnchecked.toLocaleString()} รายการ</div>
           </div>
         </div>
       </div>
@@ -683,8 +793,8 @@ function renderDashboardView(isLoading) {
     <section>
       <div class="card-head" style="padding:0 4px;">
         <div>
-          <div class="card-title" style="font-size:1.05rem;">ประเภทอุปกรณ์ฉุกเฉินทั้ง 9 รายการ</div>
-          <div class="card-sub">เลือกหมวดอุปกรณ์เพื่อดูประวัติ หรือบันทึกการตรวจใหม่</div>
+          <div class="card-title" style="font-size:1.05rem;">ประเภทอุปกรณ์ฉุกเฉินทั้ง 9 รายการ (อิงตาม EmType)</div>
+          <div class="card-sub">กดเลือกหมวดเพื่อดูรายการที่ยังไม่ตรวจและตรวจแล้วประจำเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
         </div>
       </div>
       <div class="equip-grid">
@@ -696,7 +806,7 @@ function renderDashboardView(isLoading) {
   renderShell({
     activeNav: 'dashboard',
     topbarTitle: 'Dashboard',
-    topbarSubtitle: 'ระบบตรวจเช็กอุปกรณ์ฉุกเฉิน',
+    topbarSubtitle: `ประจำเดือน ${formatThaiMonth(state.selectedMonth)}`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm hide-on-phone" id="btn-top-scan">📷 Scan QR</button>
       <button type="button" class="icon-btn" id="btn-top-settings" title="ตั้งค่า Google Sheets">⚙️</button>
@@ -704,16 +814,24 @@ function renderDashboardView(isLoading) {
     contentHtml
   });
 
+  bindMonthBarEvents(() => renderDashboardView(false));
+
   document.getElementById('btn-top-scan').addEventListener('click', launchQuickQrScan);
   document.getElementById('btn-hero-scan').addEventListener('click', launchQuickQrScan);
   document.getElementById('btn-hero-master').addEventListener('click', () => navigate('#/master'));
   document.getElementById('btn-top-settings').addEventListener('click', openSettingsModal);
-  document.getElementById('btn-dash-refresh').addEventListener('click', () => renderDashboard(true));
+  document.getElementById('btn-dash-refresh').addEventListener('click', () => {
+    clearDataCache();
+    state.allDataLoaded = false;
+    renderDashboard(true);
+  });
 
   appEl.querySelectorAll('[data-open-cat]').forEach((el) => {
     const go = () => {
       state.searchQuery = '';
       state.statusFilter = 'all';
+      state.browseLimit = 60;
+      state.browseTab = 'unchecked';
       navigate(`#/cat/${el.dataset.openCat}`);
     };
     el.addEventListener('click', go);
@@ -726,162 +844,380 @@ function renderDashboardView(isLoading) {
   });
 }
 
-/* ==================== 2. BROWSE SCREEN (9 CATEGORIES) ==================== */
-async function renderBrowseScreen(catId, forceReload = true) {
+/* ==================== 2. BROWSE SCREEN (CHECKED / UNCHECKED BY MONTH) ==================== */
+async function renderBrowseScreen(catId, forceReload = false) {
   const cat = getCategoryById(catId);
   if (!cat) return navigate('#/');
   state.currentCategoryId = catId;
 
-  if (!state.summaryLoaded) {
-    refreshSummaryQuietly();
+  if (!state.masterRecords.length) {
+    state.masterRecords = await getMasterEquipment(false);
   }
 
-  if (forceReload) {
+  const hasCached = Array.isArray(state.allRecordsBySheet[cat.sheetName]);
+  if (!hasCached || forceReload) {
     renderBrowseView(cat, true);
     try {
-      state.records = await listRecords(cat.sheetName);
-      // Sync summary badge for this category
-      const abn = state.records.filter((r) => r.Status && r.Status !== 'ปกติ').length;
-      state.summary[cat.sheetName] = { total: state.records.length, abnormal: abn };
+      const rows = await listRecords(cat.sheetName, forceReload);
+      state.records = rows;
+      state.allRecordsBySheet[cat.sheetName] = rows;
     } catch (err) {
       state.records = [];
       showToast(`โหลดข้อมูลไม่สำเร็จ: ${err.message}`, 'error');
     }
+  } else {
+    state.records = state.allRecordsBySheet[cat.sheetName];
   }
+
+  // If this category has no master items at all, default to 'checked' or 'history'
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, state.records, state.masterRecords);
+  if (st.totalMaster === 0 && state.browseTab === 'unchecked') {
+    state.browseTab = 'checked';
+  }
+
   renderBrowseView(cat, false);
 }
 
-function getFilteredRecords() {
-  const q = state.searchQuery.trim().toLowerCase();
-  let list = [...state.records];
-
-  if (q) {
-    list = list.filter((r) => {
-      const hay = `${r.Title || ''} ${r.Location || ''} ${r.InspectorName || ''} ${r.Remark || ''}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }
-
-  if (state.statusFilter === 'normal') {
-    list = list.filter((r) => String(r.Status || '').trim() === 'ปกติ');
-  } else if (state.statusFilter === 'abnormal') {
-    list = list.filter((r) => {
-      const s = String(r.Status || '').trim();
-      return s && s !== 'ปกติ';
-    });
-  }
-
-  list.sort((a, b) => {
-    const da = String(a.InspectDate || a.UpdatedAt || '');
-    const db = String(b.InspectDate || b.UpdatedAt || '');
-    const cmp = da.localeCompare(db) || String(a.Title || '').localeCompare(String(b.Title || ''));
-    return state.sortDesc ? -cmp : cmp;
-  });
-
-  return list;
-}
-
 function renderBrowseView(cat, isLoading) {
-  const filtered = getFilteredRecords();
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, state.records, state.masterRecords);
+  const q = state.searchQuery.trim().toLowerCase();
 
-  const itemsHtml = isLoading
-    ? `<div class="empty-state"><div class="spinner" style="margin:0 auto 12px;"></div><p>กำลังดึงข้อมูลจาก ${escapeHtml(cat.sheetName)}...</p></div>`
-    : filtered.length === 0
-    ? `
-      <div class="empty-state">
-        <div style="font-size:2.4rem;">📋</div>
-        <h3>ยังไม่มีรายการตรวจในหมวด ${escapeHtml(cat.shortName)}</h3>
-        <p>กดปุ่ม <strong>+ บันทึกตรวจใหม่</strong> ด้านบน หรือสแกน QR เพื่อเริ่มบันทึก</p>
-        <button class="btn btn-emerald" id="btn-empty-create" style="margin-top:10px;">➕ เพิ่มรายการตรวจใหม่</button>
-      </div>
-    `
-    : `<div class="record-list">
-        ${filtered
-          .map((item) => {
-            const thumb = item.PhotoEqiupment
-              ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
-              : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
-            return `
-              <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
-                <div class="record-thumb">${thumb}</div>
-                <div class="record-info">
-                  <div class="record-title">
-                    <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
-                    ${getStatusBadgeHtml(item.Status)}
-                  </div>
-                  <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
-                  <div class="record-submeta">
-                    📅 ${escapeHtml(item.InspectDate || '-')}
-                    ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                  </div>
-                </div>
-                <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
+  let listContentHtml = '';
+  let visibleCountText = '';
+
+  if (isLoading) {
+    listContentHtml = `<div class="empty-state"><div class="spinner" style="margin:0 auto 12px;"></div><p>กำลังดึงข้อมูลจาก ${escapeHtml(cat.sheetName)}...</p></div>`;
+  } else if (state.browseTab === 'unchecked') {
+    let list = st.uncheckedItems;
+    if (q) {
+      list = list.filter((item) => {
+        const hay = `${item.Title || ''} ${item.Location || ''} ${item.EmType || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    const sliced = list.slice(0, state.browseLimit);
+    visibleCountText = `แสดง ${sliced.length} จาก ${list.length} รายการ`;
+
+    if (list.length === 0) {
+      listContentHtml = `
+        <div class="empty-state">
+          <div style="font-size:2.4rem;">🎉</div>
+          <h3>${st.totalMaster === 0 ? 'ยังไม่มีทะเบียนอุปกรณ์ในหมวดนี้' : `ตรวจครบทั้งหมดในเดือน ${formatThaiMonth(state.selectedMonth)} แล้ว!`}</h3>
+          <p>${st.totalMaster === 0 ? 'สามารถเพิ่มรหัสอุปกรณ์ในทะเบียนหลัก หรือกดบันทึกตรวจใหม่ได้ทันที' : 'ทุกอุปกรณ์ในหมวดนี้ได้รับการตรวจเช็กเรียบร้อยแล้ว'}</p>
+        </div>
+      `;
+    } else {
+      listContentHtml = `
+        <div class="record-list">
+          ${sliced
+            .map(
+              (item) => `
+            <div class="record-card" style="cursor:default;">
+              <div class="record-thumb">
+                <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />
               </div>
-            `;
-          })
-          .join('')}
-      </div>`;
+              <div class="record-info">
+                <div class="record-title">
+                  <span>${escapeHtml(item.Title)}</span>
+                  <span class="status-badge repair">ยังไม่ตรวจ</span>
+                </div>
+                <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+                <div class="record-submeta">
+                  <span class="emtype-tag">${escapeHtml(item.EmType || cat.shortName)}</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-emerald btn-sm"
+                data-quick-inspect-title="${escapeHtml(item.Title)}"
+                data-quick-inspect-loc="${escapeHtml(item.Location || '')}">
+                ตรวจเลย →
+              </button>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+        ${
+          list.length > sliced.length
+            ? `<div class="load-more-wrap">
+                <button type="button" class="btn btn-mint btn-sm" id="btn-load-more">
+                  แสดงเพิ่มอีก 60 รายการ (เหลืออีก ${list.length - sliced.length} รายการ)
+                </button>
+              </div>`
+            : ''
+        }
+      `;
+    }
+  } else if (state.browseTab === 'checked') {
+    let list = [...st.checkedItems];
+    if (q) {
+      list = list.filter((item) => {
+        const hay = `${item.Title || ''} ${item.Location || ''} ${item.InspectorName || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    if (state.statusFilter === 'normal') {
+      list = list.filter((r) => String(r.Status || '').trim() === 'ปกติ');
+    } else if (state.statusFilter === 'abnormal') {
+      list = list.filter((r) => String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+    }
+    list.sort((a, b) => {
+      const cmp = String(a.InspectDate || '').localeCompare(String(b.InspectDate || '')) || String(a.Title || '').localeCompare(String(b.Title || ''));
+      return state.sortDesc ? -cmp : cmp;
+    });
+    const sliced = list.slice(0, state.browseLimit);
+    visibleCountText = `แสดง ${sliced.length} จาก ${list.length} รายการ`;
+
+    if (list.length === 0) {
+      listContentHtml = `
+        <div class="empty-state">
+          <div style="font-size:2.4rem;">📋</div>
+          <h3>ยังไม่มีรายการที่ตรวจแล้วในเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}</h3>
+          <p>สลับไปแท็บ <strong>ยังไม่ตรวจ</strong> เพื่อเลือกอุปกรณ์และกดตรวจได้ทันที</p>
+        </div>
+      `;
+    } else {
+      listContentHtml = `
+        <div class="record-list">
+          ${sliced
+            .map((item) => {
+              const thumb = item.PhotoEqiupment
+                ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
+                : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
+              return `
+                <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
+                  <div class="record-thumb">${thumb}</div>
+                  <div class="record-info">
+                    <div class="record-title">
+                      <span>${escapeHtml(item.Title)}</span>
+                      ${getStatusBadgeHtml(item.Status)}
+                    </div>
+                    <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+                    <div class="record-submeta">
+                      📅 ${escapeHtml(item.InspectDate || '-')}
+                      ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
+                    </div>
+                  </div>
+                  <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+        ${
+          list.length > sliced.length
+            ? `<div class="load-more-wrap">
+                <button type="button" class="btn btn-mint btn-sm" id="btn-load-more">แสดงเพิ่มอีก 60 รายการ</button>
+              </div>`
+            : ''
+        }
+      `;
+    }
+  } else {
+    // 'history' — all months
+    let list = [...state.records];
+    if (q) {
+      list = list.filter((r) => {
+        const hay = `${r.Title || ''} ${r.Location || ''} ${r.InspectorName || ''} ${r.Remark || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    if (state.statusFilter === 'normal') {
+      list = list.filter((r) => String(r.Status || '').trim() === 'ปกติ');
+    } else if (state.statusFilter === 'abnormal') {
+      list = list.filter((r) => String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+    }
+    list.sort((a, b) => {
+      const cmp = String(a.InspectDate || a.UpdatedAt || '').localeCompare(String(b.InspectDate || b.UpdatedAt || ''))
+        || String(a.Title || '').localeCompare(String(b.Title || ''));
+      return state.sortDesc ? -cmp : cmp;
+    });
+    const sliced = list.slice(0, state.browseLimit);
+    visibleCountText = `แสดง ${sliced.length} จาก ${list.length} รายการ`;
+
+    if (list.length === 0) {
+      listContentHtml = `
+        <div class="empty-state">
+          <div style="font-size:2.4rem;">📜</div>
+          <h3>ยังไม่มีประวัติการตรวจในหมวดนี้</h3>
+          <p>กดปุ่ม <strong>+ บันทึกตรวจใหม่</strong> ด้านบนเพื่อเริ่มบันทึก</p>
+        </div>
+      `;
+    } else {
+      listContentHtml = `
+        <div class="record-list">
+          ${sliced
+            .map((item) => {
+              const thumb = item.PhotoEqiupment
+                ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
+                : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
+              return `
+                <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
+                  <div class="record-thumb">${thumb}</div>
+                  <div class="record-info">
+                    <div class="record-title">
+                      <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
+                      ${getStatusBadgeHtml(item.Status)}
+                    </div>
+                    <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+                    <div class="record-submeta">
+                      📅 ${escapeHtml(item.InspectDate || '-')}
+                      ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
+                    </div>
+                  </div>
+                  <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+        ${
+          list.length > sliced.length
+            ? `<div class="load-more-wrap">
+                <button type="button" class="btn btn-mint btn-sm" id="btn-load-more">แสดงเพิ่มอีก 60 รายการ</button>
+              </div>`
+            : ''
+        }
+      `;
+    }
+  }
+
+  const emTypesLabel = (cat.masterEmTypes || []).filter((t) => t.startsWith('EM')).join(', ');
 
   const contentHtml = `
+    <!-- Month Selector Bar -->
+    ${renderMonthBarHtml()}
+
+    <!-- Monthly Progress Summary Banner -->
+    <div class="monthly-progress-card">
+      <div class="monthly-progress-top">
+        <div>
+          <div style="font-size:0.96rem;font-weight:700;">
+            ${escapeHtml(cat.shortName)} — ${escapeHtml(formatThaiMonth(state.selectedMonth))}
+          </div>
+          <div style="font-size:0.75rem;opacity:0.86;margin-top:2px;">
+            ${emTypesLabel ? `EmType: ${escapeHtml(emTypesLabel)} • ` : ''}ทะเบียนทั้งหมด ${st.totalMaster.toLocaleString()} รายการ
+          </div>
+        </div>
+        <div class="monthly-stats-pills">
+          <span class="mp-pill ok">✅ ตรวจแล้ว ${st.checkedCount}</span>
+          <span class="mp-pill warn">⏳ ยังไม่ตรวจ ${st.uncheckedCount}</span>
+          ${st.abnormalCount > 0 ? `<span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ ผิดปกติ ${st.abnormalCount}</span>` : ''}
+        </div>
+      </div>
+      <div class="emerald-bar-track">
+        <div class="emerald-bar-fill" style="width:${st.progressPct}%;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:0.75rem;opacity:0.9;">
+        <span>ความคืบหน้าประจำเดือน: <strong>${st.progressPct}%</strong></span>
+        <span>ประวัติสะสมทั้งหมด: ${state.records.length} รายการ</span>
+      </div>
+    </div>
+
+    <!-- Tabs + Search Toolbar -->
     <div class="toolbar-card">
+      <div class="view-tabs" role="tablist">
+        <button type="button" class="view-tab-btn tab-pending ${state.browseTab === 'unchecked' ? 'active' : ''}" data-browse-tab="unchecked">
+          <span>⏳ ยังไม่ตรวจ</span>
+          <span class="tab-badge pending">${st.uncheckedCount}</span>
+        </button>
+        <button type="button" class="view-tab-btn ${state.browseTab === 'checked' ? 'active' : ''}" data-browse-tab="checked">
+          <span>✅ ตรวจแล้ว</span>
+          <span class="tab-badge">${st.checkedCount}</span>
+        </button>
+        <button type="button" class="view-tab-btn ${state.browseTab === 'history' ? 'active' : ''}" data-browse-tab="history">
+          <span>📜 ทั้งหมด</span>
+          <span class="tab-badge">${state.records.length}</span>
+        </button>
+      </div>
+
       <div class="search-box">
         <span>🔍</span>
         <input
           type="search"
           id="search-input"
-          placeholder="ค้นหารหัสอุปกรณ์, สถานที่, ผู้ตรวจ..."
+          placeholder="ค้นหารหัสอุปกรณ์ (เช่น FE-EV3-001) หรือสถานที่..."
           value="${escapeHtml(state.searchQuery)}"
         />
       </div>
+
       <div class="filter-row">
-        <div class="filter-pills">
-          <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด (${state.records.length})</button>
-          <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
-          <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
-        </div>
+        ${
+          state.browseTab === 'unchecked'
+            ? `<span style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(visibleCountText)}</span>`
+            : `<div class="filter-pills">
+                <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด</button>
+                <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
+                <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
+              </div>`
+        }
         <div style="display:flex;gap:6px;align-items:center;">
-          <button type="button" class="icon-btn" id="btn-refresh" title="รีเฟรช">🔄</button>
-          <button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>
+          <button type="button" class="icon-btn" id="btn-refresh" title="รีเฟรชข้อมูล">🔄</button>
+          ${state.browseTab !== 'unchecked' ? `<button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>` : ''}
           <button type="button" class="icon-btn" id="btn-export" title="ส่งออก CSV">📥</button>
         </div>
       </div>
     </div>
 
-    ${itemsHtml}
+    ${listContentHtml}
   `;
 
   renderShell({
     activeNav: `cat:${cat.id}`,
     topbarTitle: escapeHtml(cat.shortName),
-    topbarSubtitle: `${escapeHtml(cat.thaiName)} • ชีต: ${escapeHtml(cat.sheetName)}`,
+    topbarSubtitle: `${escapeHtml(cat.thaiName)} • ${formatThaiMonth(state.selectedMonth)}`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm" id="btn-create">➕ บันทึกตรวจใหม่</button>
     `,
     contentHtml
   });
 
-  const goCreate = () => {
-    state.formDraft = {};
-    navigate(`#/cat/${cat.id}/new`);
-  };
-  document.getElementById('btn-create').addEventListener('click', goCreate);
-  const emptyBtn = document.getElementById('btn-empty-create');
-  if (emptyBtn) emptyBtn.addEventListener('click', goCreate);
-
-  document.getElementById('btn-refresh').addEventListener('click', () => renderBrowseScreen(cat.id, true));
-  document.getElementById('btn-sort').addEventListener('click', () => {
-    state.sortDesc = !state.sortDesc;
+  bindMonthBarEvents(() => {
+    state.browseLimit = 60;
     renderBrowseView(cat, false);
   });
+
+  document.getElementById('btn-create').addEventListener('click', () => {
+    state.formDraft = { InspectDate: getDefaultInspectDateForMonth(state.selectedMonth) };
+    navigate(`#/cat/${cat.id}/new`);
+  });
+
+  document.getElementById('btn-refresh').addEventListener('click', () => {
+    clearDataCache(cat.sheetName);
+    renderBrowseScreen(cat.id, true);
+  });
+
+  const sortBtn = document.getElementById('btn-sort');
+  if (sortBtn) {
+    sortBtn.addEventListener('click', () => {
+      state.sortDesc = !state.sortDesc;
+      renderBrowseView(cat, false);
+    });
+  }
+
   document.getElementById('btn-export').addEventListener('click', () => {
-    const cols = cat.fields.map((f) => f.key);
-    exportSheetToCsv(cat.sheetName, filtered, cols);
-    showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว', 'success');
+    if (state.browseTab === 'unchecked') {
+      exportSheetToCsv(`${cat.sheetName}_ยังไม่ตรวจ_${state.selectedMonth}`, st.uncheckedItems, ['Title', 'EmType', 'Location', 'Status']);
+      showToast('ส่งออกรายชื่อที่ยังไม่ตรวจเป็น CSV แล้ว', 'success');
+    } else {
+      const cols = cat.fields.map((f) => f.key);
+      const rows = state.browseTab === 'checked' ? st.monthRecords : state.records;
+      exportSheetToCsv(`${cat.sheetName}_${state.selectedMonth}`, rows, cols);
+      showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว', 'success');
+    }
+  });
+
+  appEl.querySelectorAll('[data-browse-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.browseTab = btn.dataset.browseTab;
+      state.browseLimit = 60;
+      renderBrowseView(cat, false);
+    });
   });
 
   const searchInput = document.getElementById('search-input');
   searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
+    state.browseLimit = 60;
     renderBrowseView(cat, false);
     const nextInput = document.getElementById('search-input');
     if (nextInput) {
@@ -897,9 +1233,28 @@ function renderBrowseView(cat, isLoading) {
     });
   });
 
+  appEl.querySelectorAll('[data-quick-inspect-title]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.formDraft = {
+        Title: btn.dataset.quickInspectTitle,
+        Location: btn.dataset.quickInspectLoc,
+        InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
+      };
+      navigate(`#/cat/${cat.id}/new`);
+    });
+  });
+
   appEl.querySelectorAll('[data-detail-id]').forEach((card) => {
     card.addEventListener('click', () => navigate(`#/cat/${cat.id}/detail/${card.dataset.detailId}`));
   });
+
+  const loadMoreBtn = document.getElementById('btn-load-more');
+  if (loadMoreBtn) {
+    loadMoreBtn.addEventListener('click', () => {
+      state.browseLimit += 60;
+      renderBrowseView(cat, false);
+    });
+  }
 }
 
 /* ==================== DETAIL SCREEN ==================== */
@@ -917,6 +1272,7 @@ async function renderDetailScreen(catId, recordId) {
     });
     try {
       state.records = await listRecords(cat.sheetName);
+      state.allRecordsBySheet[cat.sheetName] = state.records;
       state.currentCategoryId = catId;
       record = state.records.find((r) => String(r.ID) === String(recordId));
     } catch (err) {
@@ -1034,6 +1390,8 @@ async function renderDetailScreen(catId, recordId) {
       async () => {
         try {
           await deleteRecord(cat.sheetName, record.ID);
+          delete state.allRecordsBySheet[cat.sheetName];
+          state.allDataLoaded = false;
           showToast('ลบรายการเรียบร้อยแล้ว', 'success');
           navigate(`#/cat/${cat.id}`);
         } catch (err) {
@@ -1078,7 +1436,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
     initialData = { ...record };
   } else {
     initialData = {
-      InspectDate: getTodayIso(),
+      InspectDate: getDefaultInspectDateForMonth(state.selectedMonth),
       Status: 'ปกติ',
       ...state.formDraft
     };
@@ -1090,11 +1448,11 @@ async function renderFormScreen(catId, mode, recordId = null) {
     state.formDraft = {};
   }
 
-  try {
-    state.masterRecords = await listRecords(MASTER_SHEET.sheetName);
-  } catch {
-    state.masterRecords = [];
+  if (!state.masterRecords.length) {
+    state.masterRecords = await getMasterEquipment(false);
   }
+  const catMasterItems = state.masterRecords.filter((m) => matchesCategoryEmType(cat, m.EmType));
+  const autocompletePool = catMasterItems.length > 0 ? catMasterItems : state.masterRecords;
 
   const formValues = { ...initialData };
 
@@ -1215,8 +1573,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
     }
 
     const fid = fieldId(f.key);
-    const extraDatalist =
-      f.key === 'Title' && state.masterRecords.length ? `list="dl_master_titles"` : '';
+    const extraDatalist = f.key === 'Title' && autocompletePool.length ? `list="dl_master_titles"` : '';
 
     return `
       <div class="field-group">
@@ -1229,7 +1586,8 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
   const masterDatalistHtml = `
     <datalist id="dl_master_titles">
-      ${state.masterRecords
+      ${autocompletePool
+        .slice(0, 700)
         .map((m) => `<option value="${escapeHtml(m.Title)}">${escapeHtml(m.Location || '')}</option>`)
         .join('')}
     </datalist>
@@ -1276,7 +1634,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
   };
   document.getElementById('btn-bottom-cancel').addEventListener('click', goBack);
 
-  // Auto-fill GPS on new form
   if (mode === 'create') {
     const gpsField = cat.fields.find((f) => f.type === 'gps');
     if (gpsField && !formValues[gpsField.key]) {
@@ -1290,7 +1647,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     }
   }
 
-  // Title auto-lookup from EMMaster_List
   const titleInput = document.getElementById(fieldId('Title'));
   const locationInput = document.getElementById(fieldId('Location'));
   if (titleInput && locationInput) {
@@ -1305,7 +1661,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   }
 
-  // Scan QR button
   document.getElementById('btn-form-scan-qr').addEventListener('click', () => {
     openQrScannerModal((code) => {
       if (titleInput) titleInput.value = code;
@@ -1321,7 +1676,6 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   });
 
-  // Mark all checklist fields normal
   document.getElementById('btn-mark-all-ok').addEventListener('click', () => {
     cat.fields.forEach((f) => {
       if (f.type === 'check' || f.type === 'status') {
@@ -1464,13 +1818,17 @@ async function renderFormScreen(catId, mode, recordId = null) {
       if (mode === 'edit' && recordId) {
         await updateRecord(cat.sheetName, recordId, formValues);
         showToast('อัปเดตข้อมูลเรียบร้อยแล้ว', 'success');
-        state.records = await listRecords(cat.sheetName);
-        state.summaryLoaded = false;
+        const updatedList = await listRecords(cat.sheetName, true);
+        state.records = updatedList;
+        state.allRecordsBySheet[cat.sheetName] = updatedList;
         navigate(`#/cat/${cat.id}/detail/${recordId}`);
       } else {
         await createRecord(cat.sheetName, formValues);
         showToast('บันทึกการตรวจเรียบร้อยแล้ว', 'success');
-        state.summaryLoaded = false;
+        const updatedList = await listRecords(cat.sheetName, true);
+        state.records = updatedList;
+        state.allRecordsBySheet[cat.sheetName] = updatedList;
+        state.browseTab = 'checked';
         navigate(`#/cat/${cat.id}`);
       }
     } catch (err) {
@@ -1488,25 +1846,46 @@ async function renderFormScreen(catId, mode, recordId = null) {
   topSubmitBtn.addEventListener('click', submitForm);
 }
 
-/* ==================== MASTER LIST SCREEN (EMMaster_List) ==================== */
-async function renderMasterScreen() {
-  renderShell({
-    activeNav: 'master',
-    topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
-    topbarSubtitle: 'EMMaster_List',
-    contentHtml: `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดทะเบียนอุปกรณ์...</p></div>`
-  });
+/* ==================== MASTER LIST SCREEN (1,657+ SHAREPOINT + SHEETS) ==================== */
+async function renderMasterScreen(forceReload = false) {
+  if (!state.masterRecords.length || forceReload) {
+    renderShell({
+      activeNav: 'master',
+      topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
+      topbarSubtitle: 'กำลังโหลด EMMaster_List...',
+      contentHtml: `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดทะเบียนอุปกรณ์...</p></div>`
+    });
+    try {
+      state.masterRecords = await getMasterEquipment(forceReload);
+    } catch (err) {
+      state.masterRecords = [];
+      showToast(`โหลดทะเบียนอุปกรณ์ไม่สำเร็จ: ${err.message}`, 'error');
+    }
+  }
+  renderMasterView();
+}
 
-  try {
-    state.masterRecords = await listRecords(MASTER_SHEET.sheetName);
-  } catch (err) {
-    state.masterRecords = [];
-    showToast(`โหลดทะเบียนอุปกรณ์ไม่สำเร็จ: ${err.message}`, 'error');
+function renderMasterView() {
+  const uniqueTypes = [...new Set(state.masterRecords.map((m) => m.EmType).filter(Boolean))].sort();
+  const q = state.masterSearch.trim().toLowerCase();
+
+  let filtered = state.masterRecords;
+  if (state.masterTypeFilter !== 'all') {
+    filtered = filtered.filter((m) => m.EmType === state.masterTypeFilter);
+  }
+  if (q) {
+    filtered = filtered.filter((m) => {
+      const hay = `${m.Title || ''} ${m.EmType || ''} ${m.Location || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
   }
 
-  const rowsHtml = state.masterRecords.length
-    ? `<div class="record-list">
-        ${state.masterRecords
+  const sliced = filtered.slice(0, state.masterLimit);
+
+  const rowsHtml = sliced.length
+    ? `
+      <div class="record-list">
+        ${sliced
           .map(
             (item) => `
           <div class="record-card" style="cursor:default;">
@@ -1515,37 +1894,100 @@ async function renderMasterScreen() {
                 <span>${escapeHtml(item.Title)}</span>
                 ${getStatusBadgeHtml(item.Status || 'ปกติ')}
               </div>
-              <div class="record-meta">🏷️ ${escapeHtml(item.EmType || '-')} • 📍 ${escapeHtml(item.Location || '-')}</div>
+              <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+              <div class="record-submeta">
+                <span class="emtype-tag">${escapeHtml(item.EmType || '-')}</span>
+              </div>
             </div>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;flex-shrink:0;">
               <button class="btn btn-mint btn-sm" data-show-qr="${escapeHtml(item.Title)}" data-qr-loc="${escapeHtml(item.Location || '')}">QR</button>
-              <button class="btn btn-coral btn-sm" data-del-master="${escapeHtml(item.ID)}" data-del-title="${escapeHtml(item.Title)}">ลบ</button>
+              ${
+                item._source === 'sheet'
+                  ? `<button class="btn btn-coral btn-sm" data-del-master="${escapeHtml(item.ID)}" data-del-title="${escapeHtml(item.Title)}">ลบ</button>`
+                  : ''
+              }
             </div>
           </div>
         `
           )
           .join('')}
-      </div>`
+      </div>
+      ${
+        filtered.length > sliced.length
+          ? `<div class="load-more-wrap">
+              <button type="button" class="btn btn-mint btn-sm" id="btn-master-more">
+                แสดงเพิ่มอีก 60 รายการ (แสดงแล้ว ${sliced.length} จาก ${filtered.length})
+              </button>
+            </div>`
+          : ''
+      }
+    `
     : `<div class="empty-state">
-        <div style="font-size:2.4rem;">📋</div>
-        <h3>ยังไม่มีข้อมูลใน EMMaster_List</h3>
-        <p>เพิ่มรหัสอุปกรณ์เพื่อให้ระบบ Scan QR ดึงสถานที่อัตโนมัติและพิมพ์ QR ติดอุปกรณ์ได้</p>
-        <button class="btn btn-emerald" id="btn-empty-master" style="margin-top:10px;">➕ เพิ่มรหัสอุปกรณ์</button>
+        <div style="font-size:2.4rem;">🔍</div>
+        <h3>ไม่พบอุปกรณ์ที่ค้นหา</h3>
+        <p>ลองเปลี่ยนคำค้นหาหรือเลือก EmType เป็น "ทั้งหมด"</p>
       </div>`;
+
+  const contentHtml = `
+    <div class="toolbar-card">
+      <div class="search-box">
+        <span>🔍</span>
+        <input type="search" id="master-search-input" placeholder="ค้นหารหัสอุปกรณ์ หรือสถานที่..." value="${escapeHtml(state.masterSearch)}" />
+      </div>
+      <div class="filter-row">
+        <select class="form-select" id="master-type-select" style="max-width:340px;padding:8px 12px;font-size:0.84rem;">
+          <option value="all">ทุกประเภท EmType (${state.masterRecords.length.toLocaleString()} รายการ)</option>
+          ${uniqueTypes
+            .map((t) => {
+              const cnt = state.masterRecords.filter((m) => m.EmType === t).length;
+              return `<option value="${escapeHtml(t)}" ${state.masterTypeFilter === t ? 'selected' : ''}>${escapeHtml(t)} (${cnt})</option>`;
+            })
+            .join('')}
+        </select>
+        <span style="font-size:0.78rem;color:var(--text-muted);">พบ ${filtered.length.toLocaleString()} รายการ</span>
+      </div>
+    </div>
+
+    ${rowsHtml}
+  `;
 
   renderShell({
     activeNav: 'master',
     topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
-    topbarSubtitle: `EMMaster_List (${state.masterRecords.length} รายการ)`,
+    topbarSubtitle: `EMMaster_List (${state.masterRecords.length.toLocaleString()} รายการ)`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm" id="btn-add-master">➕ เพิ่มรหัสอุปกรณ์</button>
     `,
-    contentHtml: rowsHtml
+    contentHtml
   });
 
   document.getElementById('btn-add-master').addEventListener('click', openAddMasterModal);
-  const emptyMaster = document.getElementById('btn-empty-master');
-  if (emptyMaster) emptyMaster.addEventListener('click', openAddMasterModal);
+
+  const sInput = document.getElementById('master-search-input');
+  sInput.addEventListener('input', (e) => {
+    state.masterSearch = e.target.value;
+    state.masterLimit = 60;
+    renderMasterView();
+    const next = document.getElementById('master-search-input');
+    if (next) {
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  });
+
+  document.getElementById('master-type-select').addEventListener('change', (e) => {
+    state.masterTypeFilter = e.target.value;
+    state.masterLimit = 60;
+    renderMasterView();
+  });
+
+  const moreBtn = document.getElementById('btn-master-more');
+  if (moreBtn) {
+    moreBtn.addEventListener('click', () => {
+      state.masterLimit += 60;
+      renderMasterView();
+    });
+  }
 
   appEl.querySelectorAll('[data-show-qr]').forEach((btn) => {
     btn.addEventListener('click', () => openQrPrintModal(btn.dataset.showQr, btn.dataset.qrLoc));
@@ -1557,7 +1999,7 @@ async function renderMasterScreen() {
         try {
           await deleteRecord(MASTER_SHEET.sheetName, btn.dataset.delMaster);
           showToast('ลบเรียบร้อยแล้ว', 'success');
-          renderMasterScreen();
+          renderMasterScreen(true);
         } catch (err) {
           showToast(`ลบไม่สำเร็จ: ${err.message}`, 'error');
         }
@@ -1599,7 +2041,7 @@ function openQrScannerModal(onDecoded) {
           <div class="field-group">
             <label class="field-label">หรือพิมพ์รหัสอุปกรณ์ด้วยตนเอง</label>
             <div class="input-with-btn">
-              <input type="text" class="form-input" id="manual-qr-input" placeholder="เช่น FE-WH-002" />
+              <input type="text" class="form-input" id="manual-qr-input" placeholder="เช่น FE-EV3-001" />
               <button type="button" class="btn btn-emerald" id="btn-manual-qr-ok">ตกลง</button>
             </div>
           </div>
@@ -1701,7 +2143,8 @@ function openSettingsModal() {
 
   document.getElementById('btn-reset-demo').addEventListener('click', async () => {
     setSavedScriptUrl('');
-    state.summaryLoaded = false;
+    clearDataCache();
+    state.allDataLoaded = false;
     closeModal();
     showToast('สลับไปใช้โหมดทดลอง (LocalStorage)', 'info');
     await handleRoute();
@@ -1709,7 +2152,8 @@ function openSettingsModal() {
 
   document.getElementById('btn-save-settings').addEventListener('click', async () => {
     setSavedScriptUrl(urlInput.value.trim());
-    state.summaryLoaded = false;
+    clearDataCache();
+    state.allDataLoaded = false;
     closeModal();
     showToast('บันทึกการตั้งค่าแล้ว กำลังโหลดข้อมูล...', 'success');
     await handleRoute();
@@ -1718,7 +2162,23 @@ function openSettingsModal() {
 
 function openAddMasterModal() {
   closeModal();
-  const typeOpts = CATEGORIES.map((c) => `<option value="${escapeHtml(c.shortName)}">${escapeHtml(c.shortName)} (${escapeHtml(c.thaiName)})</option>`).join('');
+  const typeOpts = [
+    { val: 'EM08_Fire_Exit', lbl: 'EM08_Fire_Exit (Fire Exit)' },
+    { val: 'EM03_Emergency_Light', lbl: 'EM03_Emergency_Light (Emergency light)' },
+    { val: 'EM01_Fire_Alarm', lbl: 'EM01_Fire_Alarm (Manual pull)' },
+    { val: 'EM05_Fire_Hose', lbl: 'EM05_Fire_Hose (Fire Hose)' },
+    { val: 'EM04_Emergency_Shower', lbl: 'EM04_Emergency_Shower (Shower & Eye wash)' },
+    { val: 'EM09_Chemical_Absorbance', lbl: 'EM09_Chemical_Absorbance (วัสดุดูดซับ)' },
+    { val: 'EM06_Chemical Recovery_Equipment_Cabinet', lbl: 'EM06_Chemical Recovery_Equipment_Cabinet' },
+    { val: 'EM07_Fire_Department_Connection', lbl: 'EM07_Fire_Department_Connection' },
+    { val: 'SCBA', lbl: 'SCBA (เครื่องช่วยหายใจ)' },
+    { val: 'Fire Truck', lbl: 'Fire Truck (รถดับเพลิง)' },
+    { val: 'FireFighting Suit', lbl: 'FireFighting Suit (ชุดดับเพลิง)' },
+    { val: 'EM10_AED', lbl: 'EM10_AED (เครื่อง AED)' }
+  ]
+    .map((o) => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.lbl)}</option>`)
+    .join('');
+
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="master-backdrop">
       <div class="modal-card">
@@ -1729,8 +2189,8 @@ function openAddMasterModal() {
         <form id="master-form">
           <div class="modal-body">
             <div class="field-group">
-              <label class="field-label">รหัสอุปกรณ์ (Title) <span class="req-star">*</span></label>
-              <input class="form-input" id="m-title" required placeholder="เช่น FE-WH-003" />
+              <label class="field-label">รหัสอุปกรณ์ (EmID / Title) <span class="req-star">*</span></label>
+              <input class="form-input" id="m-title" required placeholder="เช่น FE-EV3-099" />
             </div>
             <div class="field-group">
               <label class="field-label">ประเภทอุปกรณ์ (EmType) <span class="req-star">*</span></label>
@@ -1777,7 +2237,7 @@ function openAddMasterModal() {
       });
       closeModal();
       showToast('เพิ่มอุปกรณ์ในทะเบียนหลักแล้ว', 'success');
-      renderMasterScreen();
+      renderMasterScreen(true);
     } catch (err) {
       showToast(`บันทึกไม่สำเร็จ: ${err.message}`, 'error');
       saveBtn.disabled = false;
