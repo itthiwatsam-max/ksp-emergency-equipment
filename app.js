@@ -643,6 +643,17 @@ function renderDashboardView(isLoading) {
     : totalChecked > 0 ? 100 : 0;
   const uncheckedPct = Math.max(0, 100 - progressPct);
 
+  const totalNormal = Math.max(0, totalChecked - totalAbnormal);
+  const normalPctNum = totalChecked > 0 ? (totalNormal / totalChecked) * 100 : 0;
+  const abnormalPctNum = totalChecked > 0 ? (totalAbnormal / totalChecked) * 100 : 0;
+  const formatPct = (val) => {
+    if (val === 0) return '0%';
+    if (val === 100) return '100%';
+    return val.toFixed(1) + '%';
+  };
+  const normalPctText = formatPct(normalPctNum);
+  const abnormalPctText = formatPct(abnormalPctNum);
+
   // Mobile Quick-Access Strip (hidden on desktop)
   const mobileQuickStripHtml = `
     <div class="mobile-quick-strip" aria-label="ทางลัดประเภทอุปกรณ์">
@@ -751,21 +762,28 @@ function renderDashboardView(isLoading) {
       <div class="emerald-hero-card">
         <div class="emerald-card-top">
           <div style="min-width:0;">
-            <div style="font-size:0.76rem;font-weight:600;opacity:0.95;">ความคืบหน้าประจำเดือน</div>
-            <div style="font-size:0.68rem;opacity:0.8;">${escapeHtml(APP_META.organization)}</div>
+            <div style="font-size:0.78rem;font-weight:700;opacity:0.98;">สัดส่วนสภาพอุปกรณ์ที่ตรวจแล้ว</div>
+            <div style="font-size:0.68rem;opacity:0.82;">${escapeHtml(APP_META.organization)} • ตรวจแล้ว ${totalChecked.toLocaleString()} รายการ</div>
           </div>
           <span class="emerald-chip">● ${state.conn.mode !== 'demo' ? 'Sheets Live' : 'Demo'}</span>
         </div>
 
-        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
-          <div class="emerald-big-pct">${isLoading ? '…' : progressPct + '%'}</div>
-          <div style="font-size:0.72rem;opacity:0.92;">
-            ${completedMaster.toLocaleString()} / ${totalMasterTracked.toLocaleString()} รายการ
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0;">
+          <div style="background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px 12px;">
+            <div style="font-size:0.72rem;font-weight:600;opacity:0.92;">✅ อุปกรณ์ปกติ</div>
+            <div style="font-size:1.55rem;font-weight:800;line-height:1.15;margin-top:2px;color:#ffffff;">${isLoading ? '…' : normalPctText}</div>
+            <div style="font-size:0.68rem;opacity:0.88;margin-top:2px;">${isLoading ? '·' : totalNormal.toLocaleString()} รายการ</div>
+          </div>
+          <div style="background:rgba(255,99,99,0.28);border:1px solid rgba(255,205,205,0.42);border-radius:14px;padding:10px 12px;">
+            <div style="font-size:0.72rem;font-weight:600;opacity:0.96;">⚠️ ผิดปกติ</div>
+            <div style="font-size:1.55rem;font-weight:800;line-height:1.15;margin-top:2px;color:#ffe4e6;">${isLoading ? '…' : abnormalPctText}</div>
+            <div style="font-size:0.68rem;opacity:0.92;margin-top:2px;">${isLoading ? '·' : totalAbnormal.toLocaleString()} รายการ</div>
           </div>
         </div>
 
-        <div class="emerald-bar-track">
-          <div class="emerald-bar-fill" style="width:${progressPct}%;"></div>
+        <div class="emerald-bar-track" style="display:flex;overflow:hidden;background:rgba(255,255,255,0.22);">
+          <div style="height:100%;width:${normalPctNum}%;background:#ffffff;transition:width 0.4s ease;" title="ปกติ ${normalPctText}"></div>
+          <div style="height:100%;width:${abnormalPctNum}%;background:#ff6b6b;transition:width 0.4s ease;" title="ผิดปกติ ${abnormalPctText}"></div>
         </div>
 
         <div class="emerald-card-actions">
