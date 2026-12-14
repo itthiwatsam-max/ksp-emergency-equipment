@@ -745,6 +745,8 @@ function renderDashboardView(isLoading) {
   let totalChecked = 0;
   let totalUnchecked = 0;
   let totalAbnormal = 0;
+  let totalRepair = 0;
+  let totalFault = 0;
 
   const statsByCat = CATEGORIES.map((cat) => {
     const st = getCategoryMonthlyStat(cat);
@@ -752,6 +754,13 @@ function renderDashboardView(isLoading) {
     totalChecked += st.checkedCount;
     totalUnchecked += st.uncheckedCount;
     totalAbnormal += st.abnormalCount;
+    st.checkedItems.forEach((item) => {
+      const s = String(item.Status || '').trim();
+      if (s && s !== 'ปกติ') {
+        if (s.includes('ซ่อม')) totalRepair += 1;
+        else totalFault += 1;
+      }
+    });
     return { cat, st };
   });
 
@@ -976,16 +985,16 @@ function renderDashboardView(isLoading) {
 
         <div class="kpi-mini-stats">
           <div class="mini-stat stat-ok">
-            <div class="mini-stat-label">✅ ตรวจแล้ว</div>
-            <div class="mini-stat-val emerald">${isLoading ? '·' : totalChecked.toLocaleString()}</div>
+            <div class="mini-stat-label">✅ อุปกรณ์ปกติ</div>
+            <div class="mini-stat-val emerald">${isLoading ? '·' : totalNormal.toLocaleString()}</div>
           </div>
           <div class="mini-stat stat-pending">
-            <div class="mini-stat-label">⏳ ยังไม่ตรวจ</div>
-            <div class="mini-stat-val" style="color:#b45309;">${isLoading ? '·' : totalUnchecked.toLocaleString()}</div>
+            <div class="mini-stat-label">🔧 อยู่ระหว่างซ่อมแซม</div>
+            <div class="mini-stat-val" style="color:#b45309;">${isLoading ? '·' : totalRepair.toLocaleString()}</div>
           </div>
           <div class="mini-stat stat-alert">
             <div class="mini-stat-label">⚠️ พบผิดปกติ</div>
-            <div class="mini-stat-val coral">${isLoading ? '·' : totalAbnormal.toLocaleString()}</div>
+            <div class="mini-stat-val coral">${isLoading ? '·' : totalFault.toLocaleString()}</div>
           </div>
         </div>
       </div>
