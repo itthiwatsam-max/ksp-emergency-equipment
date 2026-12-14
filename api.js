@@ -26,24 +26,36 @@ export function setPreviewAllCheckedEnabled(enabled) {
   localStorage.setItem(STORAGE_KEYS.PREVIEW_ALL_CHECKED, enabled ? '1' : '0');
 }
 
+const KPPP_PATTERN = /(boiler|bl\d|[-_]bl\b|\bbl\b|tg\d|\btg\b|water|wt\d|[-_]wt\b|ผลิตไอน้ำ|โรงไฟฟ้า|kppp|power|turbine|cooling\s*tower|substation|switchgear|^fm-)/i;
+
+export function inferPlant(item) {
+  if (!item) return 'KSP';
+  const explicit = String(item.Plant || '').trim().toUpperCase();
+  if (explicit === 'KSP' || explicit === 'KPPP') return explicit;
+  const hay = `${item.Title || ''} ${item.Location || ''} ${item.EmType || ''}`;
+  return KPPP_PATTERN.test(hay) ? 'KPPP' : 'KSP';
+}
+
 const FALLBACK_SAMPLE_ITEMS = {
   scba: [
-    { Title: 'SCBA-001', EmType: 'SCBA', Location: 'ห้อง Safety' },
-    { Title: 'SCBA-002', EmType: 'SCBA', Location: 'ห้อง Safety' }
+    { Title: 'SCBA-001', EmType: 'SCBA', Location: 'ห้อง Safety', Plant: 'KSP' },
+    { Title: 'SCBA-002', EmType: 'SCBA', Location: 'ห้อง Safety', Plant: 'KSP' }
   ],
   fire_truck: [
-    { Title: 'FT-001', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง' },
-    { Title: 'FT-002', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง' }
+    { Title: 'FT-001', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง (KSP)', Plant: 'KSP' },
+    { Title: 'FT-002', EmType: 'Fire Truck', Location: 'โรงจอดรถดับเพลิง (KPPP)', Plant: 'KPPP' }
   ],
   firefighting_suit: Array.from({ length: 11 }, (_, i) => ({
     Title: `FS-${String(i + 1).padStart(3, '0')}`,
     EmType: 'FireFighting Suit',
-    Location: 'ห้อง Safety / โรงจอดรถดับเพลิง'
+    Location: 'ห้อง Safety / โรงจอดรถดับเพลิง',
+    Plant: 'KSP'
   })),
   fire_monitor: Array.from({ length: 16 }, (_, i) => ({
     Title: `FM-${String(i + 1).padStart(3, '0')}`,
     EmType: 'Fire Monitor',
-    Location: `จุดติดตั้ง Fire Monitor #${i + 1}`
+    Location: `จุดติดตั้ง Fire Monitor #${i + 1}`,
+    Plant: 'KPPP'
   }))
 };
 
@@ -62,6 +74,7 @@ export function buildSimulatedRecordsForCategory(cat, monthStr, masterList) {
       _simulated: true,
       Title: m.Title,
       Location: m.Location || '-',
+      Plant: inferPlant(m),
       InspectDate: `${ym}-${day}`,
       InspectorName: inspector,
       Status: 'ปกติ',
@@ -108,7 +121,7 @@ export function clearDataCache(sheetName = null) {
 export async function loadBundledMasterList() {
   if (bundledMasterCache) return bundledMasterCache;
   try {
-    const res = await fetch('./data/master-equipment.json?v=20261211b', { cache: 'no-cache' });
+    const res = await fetch('./data/master-equipment.json?v=20261214a', { cache: 'no-cache' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json)) {
@@ -139,15 +152,15 @@ export async function getMasterEquipment(forceRefresh = false) {
   (remote || []).forEach((item) => {
     const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
     seen.add(key);
-    merged.push({ ...item, _source: 'sheet' });
+    merged.push({ ...item, Plant: inferPlant(item), _source: 'sheet' });
   });
 
-  // Bundled SharePoint EMMaster_List records (1,657 items)
+  // Bundled SharePoint + Added EMMaster_List records
   (bundled || []).forEach((item) => {
     const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
     if (!seen.has(key)) {
       seen.add(key);
-      merged.push({ ...item, _source: 'sharepoint' });
+      merged.push({ ...item, Plant: inferPlant(item), _source: 'sharepoint' });
     }
   });
 
@@ -179,8 +192,13 @@ export function extractYearMonth(dateVal) {
   return '';
 }
 
-export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList) {
-  const masterItems = (masterList || []).filter((m) => matchesCategoryEmType(cat, m.EmType));
+export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList, plantFilter = 'all') {
+  const normPlant = plantFilter === 'KSP' || plantFilter === 'KPPP' ? plantFilter : 'all';
+  const allCatMaster = (masterList || []).filter((m) => matchesCategoryEmType(cat, m.EmType));
+  const masterItems = normPlant === 'all'
+    ? allCatMaster
+    : allCatMaster.filter((m) => inferPlant(m) === normPlant);
+
   const monthRecords = (records || []).filter((r) => extractYearMonth(r.InspectDate || r.UpdatedAt) === monthStr);
 
   // Map latest inspection record in this month by normalized Title
@@ -204,6 +222,13 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList)
     }
   });
 
+  // Track ALL master record matches across both plants so ad-hoc items don't bleed into the wrong plant
+  const allMasterByTitle = new Map();
+  allCatMaster.forEach((m) => {
+    const t = String(m.Title || '').trim().toLowerCase();
+    if (t && !allMasterByTitle.has(t)) allMasterByTitle.set(t, m);
+  });
+
   const checkedItems = [];
   const uncheckedItems = [];
   const matchedRecordIds = new Set();
@@ -212,6 +237,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList)
     const t = String(m.Title || '').trim().toLowerCase();
     const l = String(m.Location || '').trim().toLowerCase();
     const matchedRec = byTitleAndLoc.get(`${t}|${l}`) || byTitle.get(t) || null;
+    const itemPlant = inferPlant(m);
     if (matchedRec) {
       matchedRecordIds.add(String(matchedRec.ID));
       checkedItems.push({
@@ -221,6 +247,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList)
         Title: matchedRec.Title || m.Title,
         Location: matchedRec.Location || m.Location,
         EmType: m.EmType,
+        Plant: itemPlant,
         InspectDate: matchedRec.InspectDate || '',
         InspectorName: matchedRec.InspectorName || '',
         Status: matchedRec.Status || 'ปกติ',
@@ -232,27 +259,34 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList)
         Title: m.Title,
         Location: m.Location || '',
         EmType: m.EmType,
+        Plant: itemPlant,
         Status: m.Status || 'ปกติ'
       });
     }
   });
 
-  // Also include ad-hoc inspections recorded this month that are not in masterItems
+  // Include ad-hoc inspections recorded this month that are not in masterItems
   monthRecords.forEach((rec) => {
-    if (!matchedRecordIds.has(String(rec.ID))) {
-      checkedItems.push({
-        master: null,
-        record: rec,
-        ID: rec.ID,
-        Title: rec.Title || '(ไม่ระบุรหัส)',
-        Location: rec.Location || '',
-        EmType: '',
-        InspectDate: rec.InspectDate || '',
-        InspectorName: rec.InspectorName || '',
-        Status: rec.Status || 'ปกติ',
-        PhotoEqiupment: rec.PhotoEqiupment || ''
-      });
-    }
+    if (matchedRecordIds.has(String(rec.ID))) return;
+    const t = String(rec.Title || '').trim().toLowerCase();
+    const masterOwner = allMasterByTitle.get(t);
+    const recPlant = masterOwner ? inferPlant(masterOwner) : inferPlant(rec);
+    if (normPlant !== 'all' && recPlant !== normPlant) return;
+    if (masterOwner) return; // Belongs to a master item in the other plant
+
+    checkedItems.push({
+      master: null,
+      record: rec,
+      ID: rec.ID,
+      Title: rec.Title || '(ไม่ระบุรหัส)',
+      Location: rec.Location || '',
+      EmType: '',
+      Plant: recPlant,
+      InspectDate: rec.InspectDate || '',
+      InspectorName: rec.InspectorName || '',
+      Status: rec.Status || 'ปกติ',
+      PhotoEqiupment: rec.PhotoEqiupment || ''
+    });
   });
 
   const checkedCount = checkedItems.length;

@@ -17,7 +17,7 @@ var DRIVE_FOLDER_NAME = 'Emergency_Equipment_Photos';
 
 var SHEET_SCHEMAS = {
   'EMMaster_List': [
-    'ID', 'Title', 'EmType', 'Location', 'Status', 'QRCodeImage'
+    'ID', 'Title', 'EmType', 'Location', 'Plant', 'Status', 'QRCodeImage'
   ],
   'EM02_Fire_Exit': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',

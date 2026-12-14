@@ -22,6 +22,7 @@ import {
   isPreviewAllCheckedEnabled,
   setPreviewAllCheckedEnabled,
   buildSimulatedRecordsForCategory,
+  inferPlant,
   createRecord,
   updateRecord,
   deleteRecord,
@@ -61,6 +62,7 @@ function shiftMonth(ym, delta) {
 const state = {
   conn: { mode: 'demo', label: 'กำลังตรวจสอบ...' },
   selectedMonth: getCurrentMonthStr(),
+  plantFilter: 'all', // 'all' | 'KSP' | 'KPPP'
   allRecordsBySheet: {},
   allDataLoaded: false,
   currentCategoryId: null,
@@ -202,9 +204,60 @@ function getEffectiveRecordsForCategory(cat) {
   return merged;
 }
 
-function getCategoryMonthlyStat(cat) {
+function getCategoryMonthlyStat(cat, plantOverride = null) {
   const effectiveRows = getEffectiveRecordsForCategory(cat);
-  return computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRows, state.masterRecords);
+  const pf = plantOverride !== null ? plantOverride : state.plantFilter;
+  return computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRows, state.masterRecords, pf);
+}
+
+function getPlantLabel(plant = state.plantFilter) {
+  if (plant === 'KSP') return 'KSP (โรงงานน้ำตาล)';
+  if (plant === 'KPPP') return 'KPPP (โรงไฟฟ้า)';
+  return 'ทั้งหมด (KSP + KPPP)';
+}
+
+function getPlantBadgeHtml(plant) {
+  const p = String(plant || '').toUpperCase();
+  if (p === 'KPPP') return '<span class="plant-badge kppp">⚡ KPPP</span>';
+  return '<span class="plant-badge ksp">🏭 KSP</span>';
+}
+
+function renderPlantFilterHtml(counts = null) {
+  const allCnt = counts ? counts.all : state.masterRecords.length;
+  const kspCnt = counts ? counts.ksp : state.masterRecords.filter((m) => inferPlant(m) === 'KSP').length;
+  const kpppCnt = counts ? counts.kppp : state.masterRecords.filter((m) => inferPlant(m) === 'KPPP').length;
+  return `
+    <div class="plant-filter-bar" role="group" aria-label="กรองตามโรงงาน KSP / KPPP">
+      <div class="plant-filter-pills">
+        <button type="button" class="plant-pill ${state.plantFilter === 'all' ? 'active-all' : ''}" data-plant-filter="all">
+          <span>🏢 ทั้งหมด</span>
+          <span class="plant-pill-count">${allCnt.toLocaleString()}</span>
+        </button>
+        <button type="button" class="plant-pill ${state.plantFilter === 'KSP' ? 'active-ksp' : ''}" data-plant-filter="KSP">
+          <span>🏭 KSP โรงงานน้ำตาล</span>
+          <span class="plant-pill-count">${kspCnt.toLocaleString()}</span>
+        </button>
+        <button type="button" class="plant-pill ${state.plantFilter === 'KPPP' ? 'active-kppp' : ''}" data-plant-filter="KPPP">
+          <span>⚡ KPPP โรงไฟฟ้า</span>
+          <span class="plant-pill-count">${kpppCnt.toLocaleString()}</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function bindPlantFilterEvents(onPlantChange) {
+  appEl.querySelectorAll('[data-plant-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.plantFilter;
+      if (state.plantFilter !== next) {
+        state.plantFilter = next;
+        state.browseLimit = 60;
+        state.masterLimit = 60;
+        onPlantChange();
+      }
+    });
+  });
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
@@ -706,8 +759,15 @@ function renderDashboardView(isLoading) {
     `;
   }).join('');
 
+  const plantAllTracked = CATEGORIES.reduce((acc, c) => acc + getCategoryMonthlyStat(c, 'all').totalMaster, 0);
+  const plantKspTracked = CATEGORIES.reduce((acc, c) => acc + getCategoryMonthlyStat(c, 'KSP').totalMaster, 0);
+  const plantKpppTracked = CATEGORIES.reduce((acc, c) => acc + getCategoryMonthlyStat(c, 'KPPP').totalMaster, 0);
+
   const contentHtml = `
     ${mobileQuickStripHtml}
+
+    <!-- Plant Filter Bar (KSP / KPPP) -->
+    ${renderPlantFilterHtml({ all: plantAllTracked, ksp: plantKspTracked, kppp: plantKpppTracked })}
 
     <!-- Month Selector Bar -->
     ${renderMonthBarHtml()}
@@ -718,7 +778,7 @@ function renderDashboardView(isLoading) {
         <div class="card-head" style="margin-bottom:0;">
           <div>
             <div class="card-title">📊 สรุปการตรวจเดือน${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
-            <div class="card-sub">เทียบทะเบียนอุปกรณ์ทั้งหมด ${state.masterRecords.length.toLocaleString()} รายการ (${CATEGORIES.length} หมวด)</div>
+            <div class="card-sub">${escapeHtml(getPlantLabel())} • ทะเบียน ${totalMasterTracked.toLocaleString()} รายการ (${CATEGORIES.length} หมวด)</div>
           </div>
           <span class="status-badge ${totalAbnormal > 0 ? 'abnormal' : totalUnchecked > 0 ? 'repair' : 'normal'}" style="font-size:0.82rem;padding:6px 14px;">
             ${totalAbnormal > 0 ? `⚠️ พบผิดปกติ ${totalAbnormal}` : totalUnchecked > 0 ? `⏳ ค้างตรวจ ${totalUnchecked}` : '✅ ตรวจครบ 100%'}
@@ -838,7 +898,7 @@ function renderDashboardView(isLoading) {
   renderShell({
     activeNav: 'dashboard',
     topbarTitle: 'Dashboard',
-    topbarSubtitle: `ประจำเดือน ${formatThaiMonth(state.selectedMonth)}`,
+    topbarSubtitle: `${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm hide-on-phone" id="btn-top-scan">📷 Scan QR</button>
       <button type="button" class="icon-btn" id="btn-top-settings" title="ตั้งค่า Google Sheets">⚙️</button>
@@ -846,6 +906,7 @@ function renderDashboardView(isLoading) {
     contentHtml
   });
 
+  bindPlantFilterEvents(() => renderDashboardView(false));
   bindMonthBarEvents(() => renderDashboardView(false));
 
   document.getElementById('btn-top-scan').addEventListener('click', launchQuickQrScan);
@@ -903,7 +964,7 @@ async function renderBrowseScreen(catId, forceReload = false) {
 
   // Auto-select 'checked' tab if everything is already checked (e.g. Preview 100% mode) or no master items
   const effectiveRecords = getEffectiveRecordsForCategory(cat);
-  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords);
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, state.plantFilter);
   if ((st.totalMaster === 0 || st.uncheckedCount === 0) && state.browseTab === 'unchecked') {
     state.browseTab = 'checked';
   }
@@ -913,7 +974,25 @@ async function renderBrowseScreen(catId, forceReload = false) {
 
 function renderBrowseView(cat, isLoading) {
   const effectiveRecords = getEffectiveRecordsForCategory(cat);
-  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords);
+  const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, state.plantFilter);
+  const catAllCnt = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, 'all').totalMaster;
+  const catKspCnt = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, 'KSP').totalMaster;
+  const catKpppCnt = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, 'KPPP').totalMaster;
+
+  const masterPlantMap = new Map();
+  state.masterRecords.forEach((m) => {
+    const t = String(m.Title || '').trim().toLowerCase();
+    if (t && !masterPlantMap.has(t)) masterPlantMap.set(t, inferPlant(m));
+  });
+  const resolveRecPlant = (rec) => {
+    if (rec.Plant === 'KSP' || rec.Plant === 'KPPP') return rec.Plant;
+    const t = String(rec.Title || '').trim().toLowerCase();
+    return masterPlantMap.get(t) || inferPlant(rec);
+  };
+  const filteredHistoryRecords = state.plantFilter === 'all'
+    ? effectiveRecords
+    : effectiveRecords.filter((r) => resolveRecPlant(r) === state.plantFilter);
+
   const q = state.searchQuery.trim().toLowerCase();
 
   let listContentHtml = '';
@@ -953,6 +1032,7 @@ function renderBrowseView(cat, isLoading) {
               <div class="record-info">
                 <div class="record-title">
                   <span>${escapeHtml(item.Title)}</span>
+                  ${getPlantBadgeHtml(item.Plant)}
                   <span class="status-badge repair">ยังไม่ตรวจ</span>
                 </div>
                 <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
@@ -1023,6 +1103,7 @@ function renderBrowseView(cat, isLoading) {
                   <div class="record-info">
                     <div class="record-title">
                       <span>${escapeHtml(item.Title)}</span>
+                      ${getPlantBadgeHtml(item.Plant)}
                       ${getStatusBadgeHtml(item.Status)}
                     </div>
                     <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
@@ -1047,8 +1128,8 @@ function renderBrowseView(cat, isLoading) {
       `;
     }
   } else {
-    // 'history' — all months
-    let list = [...effectiveRecords];
+    // 'history' — all months (filtered by active Plant)
+    let list = [...filteredHistoryRecords];
     if (q) {
       list = list.filter((r) => {
         const hay = `${r.Title || ''} ${r.Location || ''} ${r.InspectorName || ''} ${r.Remark || ''}`.toLowerCase();
@@ -1090,6 +1171,7 @@ function renderBrowseView(cat, isLoading) {
                   <div class="record-info">
                     <div class="record-title">
                       <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
+                      ${getPlantBadgeHtml(resolveRecPlant(item))}
                       ${getStatusBadgeHtml(item.Status)}
                     </div>
                     <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
@@ -1118,6 +1200,9 @@ function renderBrowseView(cat, isLoading) {
   const emTypesLabel = (cat.masterEmTypes || []).filter((t) => t.startsWith('EM')).join(', ');
 
   const contentHtml = `
+    <!-- Plant Filter Bar (KSP / KPPP) -->
+    ${renderPlantFilterHtml({ all: catAllCnt, ksp: catKspCnt, kppp: catKpppCnt })}
+
     <!-- Month Selector Bar -->
     ${renderMonthBarHtml()}
 
@@ -1129,7 +1214,7 @@ function renderBrowseView(cat, isLoading) {
             ${escapeHtml(cat.shortName)} — ${escapeHtml(formatThaiMonth(state.selectedMonth))}
           </div>
           <div style="font-size:0.75rem;opacity:0.86;margin-top:2px;">
-            ${emTypesLabel ? `EmType: ${escapeHtml(emTypesLabel)} • ` : ''}ทะเบียนทั้งหมด ${st.totalMaster.toLocaleString()} รายการ
+            ${escapeHtml(getPlantLabel())} • ${emTypesLabel ? `EmType: ${escapeHtml(emTypesLabel)} • ` : ''}ทะเบียน ${st.totalMaster.toLocaleString()} รายการ
           </div>
         </div>
         <div class="monthly-stats-pills">
@@ -1143,7 +1228,7 @@ function renderBrowseView(cat, isLoading) {
       </div>
       <div style="display:flex;justify-content:space-between;font-size:0.75rem;opacity:0.9;">
         <span>ความคืบหน้าประจำเดือน: <strong>${st.progressPct}%</strong></span>
-        <span>ประวัติสะสมทั้งหมด: ${effectiveRecords.length} รายการ</span>
+        <span>ประวัติสะสม: ${filteredHistoryRecords.length} รายการ</span>
       </div>
     </div>
 
@@ -1160,7 +1245,7 @@ function renderBrowseView(cat, isLoading) {
         </button>
         <button type="button" class="view-tab-btn ${state.browseTab === 'history' ? 'active' : ''}" data-browse-tab="history">
           <span>📜 ทั้งหมด</span>
-          <span class="tab-badge">${effectiveRecords.length}</span>
+          <span class="tab-badge">${filteredHistoryRecords.length}</span>
         </button>
       </div>
 
@@ -1198,13 +1283,14 @@ function renderBrowseView(cat, isLoading) {
   renderShell({
     activeNav: `cat:${cat.id}`,
     topbarTitle: escapeHtml(cat.shortName),
-    topbarSubtitle: `${escapeHtml(cat.thaiName)} • ${formatThaiMonth(state.selectedMonth)}`,
+    topbarSubtitle: `${escapeHtml(getPlantLabel())} • ${formatThaiMonth(state.selectedMonth)}`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm" id="btn-create">➕ บันทึกตรวจใหม่</button>
     `,
     contentHtml
   });
 
+  bindPlantFilterEvents(() => renderBrowseView(cat, false));
   bindMonthBarEvents(() => {
     state.browseLimit = 60;
     renderBrowseView(cat, false);
@@ -1922,16 +2008,19 @@ async function renderMasterScreen(forceReload = false) {
 }
 
 function renderMasterView() {
-  const uniqueTypes = [...new Set(state.masterRecords.map((m) => m.EmType).filter(Boolean))].sort();
+  const plantFilteredBase = state.plantFilter === 'all'
+    ? state.masterRecords
+    : state.masterRecords.filter((m) => inferPlant(m) === state.plantFilter);
+  const uniqueTypes = [...new Set(plantFilteredBase.map((m) => m.EmType).filter(Boolean))].sort();
   const q = state.masterSearch.trim().toLowerCase();
 
-  let filtered = state.masterRecords;
+  let filtered = plantFilteredBase;
   if (state.masterTypeFilter !== 'all') {
     filtered = filtered.filter((m) => m.EmType === state.masterTypeFilter);
   }
   if (q) {
     filtered = filtered.filter((m) => {
-      const hay = `${m.Title || ''} ${m.EmType || ''} ${m.Location || ''}`.toLowerCase();
+      const hay = `${m.Title || ''} ${m.EmType || ''} ${m.Location || ''} ${m.Plant || ''}`.toLowerCase();
       return hay.includes(q);
     });
   }
@@ -1948,6 +2037,7 @@ function renderMasterView() {
             <div class="record-info">
               <div class="record-title">
                 <span>${escapeHtml(item.Title)}</span>
+                ${getPlantBadgeHtml(inferPlant(item))}
                 ${getStatusBadgeHtml(item.Status || 'ปกติ')}
               </div>
               <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
@@ -1985,6 +2075,8 @@ function renderMasterView() {
       </div>`;
 
   const contentHtml = `
+    ${renderPlantFilterHtml()}
+
     <div class="toolbar-card">
       <div class="search-box">
         <span>🔍</span>
@@ -1992,10 +2084,10 @@ function renderMasterView() {
       </div>
       <div class="filter-row">
         <select class="form-select" id="master-type-select" style="max-width:340px;padding:8px 12px;font-size:0.84rem;">
-          <option value="all">ทุกประเภท EmType (${state.masterRecords.length.toLocaleString()} รายการ)</option>
+          <option value="all">ทุกประเภท EmType (${plantFilteredBase.length.toLocaleString()} รายการ)</option>
           ${uniqueTypes
             .map((t) => {
-              const cnt = state.masterRecords.filter((m) => m.EmType === t).length;
+              const cnt = plantFilteredBase.filter((m) => m.EmType === t).length;
               return `<option value="${escapeHtml(t)}" ${state.masterTypeFilter === t ? 'selected' : ''}>${escapeHtml(t)} (${cnt})</option>`;
             })
             .join('')}
@@ -2010,11 +2102,16 @@ function renderMasterView() {
   renderShell({
     activeNav: 'master',
     topbarTitle: 'ทะเบียนอุปกรณ์หลัก',
-    topbarSubtitle: `EMMaster_List (${state.masterRecords.length.toLocaleString()} รายการ)`,
+    topbarSubtitle: `${getPlantLabel()} • ${plantFilteredBase.length.toLocaleString()} รายการ`,
     topbarActionsHtml: `
       <button type="button" class="btn btn-emerald btn-sm" id="btn-add-master">➕ เพิ่มรหัสอุปกรณ์</button>
     `,
     contentHtml
+  });
+
+  bindPlantFilterEvents(() => {
+    state.masterTypeFilter = 'all';
+    renderMasterView();
   });
 
   document.getElementById('btn-add-master').addEventListener('click', openAddMasterModal);
@@ -2254,6 +2351,13 @@ function openAddMasterModal() {
               <select class="form-select" id="m-type">${typeOpts}</select>
             </div>
             <div class="field-group">
+              <label class="field-label">โรงงาน (Plant) <span class="req-star">*</span></label>
+              <select class="form-select" id="m-plant">
+                <option value="KSP" ${state.plantFilter === 'KSP' ? 'selected' : ''}>🏭 KSP (โรงงานน้ำตาล)</option>
+                <option value="KPPP" ${state.plantFilter === 'KPPP' ? 'selected' : ''}>⚡ KPPP (โรงไฟฟ้า)</option>
+              </select>
+            </div>
+            <div class="field-group">
               <label class="field-label">สถานที่ติดตั้ง (Location) <span class="req-star">*</span></label>
               <input class="form-input" id="m-loc" required placeholder="เช่น อาคารคลังสินค้า โซน B" />
             </div>
@@ -2288,6 +2392,7 @@ function openAddMasterModal() {
       await createRecord(MASTER_SHEET.sheetName, {
         Title: document.getElementById('m-title').value.trim(),
         EmType: document.getElementById('m-type').value,
+        Plant: document.getElementById('m-plant').value,
         Location: document.getElementById('m-loc').value.trim(),
         Status: document.getElementById('m-status').value,
         QRCodeImage: ''

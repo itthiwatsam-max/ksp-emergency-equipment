@@ -1764,6 +1764,125 @@ html, body {
   padding: 8px 0 4px;
 }
 
+/* ==================== PLANT FILTER (KSP / KPPP) ==================== */
+.plant-filter-bar {
+  background: #ffffff;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plant-filter-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+  min-width: 260px;
+}
+
+.plant-pill {
+  border: 1.5px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.plant-pill:hover {
+  border-color: var(--emerald-400);
+  background: var(--emerald-50);
+  color: var(--emerald-900);
+}
+
+.plant-pill.active-all {
+  background: linear-gradient(135deg, #21b176 0%, #128053 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(21, 152, 98, 0.25);
+}
+
+.plant-pill.active-ksp {
+  background: linear-gradient(135deg, #16a34a 0%, #0b6e35 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(22, 163, 74, 0.28);
+}
+
+.plant-pill.active-kppp {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(245, 158, 11, 0.3);
+}
+
+.plant-pill-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.plant-pill.active-all .plant-pill-count,
+.plant-pill.active-ksp .plant-pill-count,
+.plant-pill.active-kppp .plant-pill-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.plant-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.plant-badge.ksp {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.plant-badge.kppp {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+@media (max-width: 640px) {
+  .plant-filter-bar {
+    padding: 6px;
+  }
+  .plant-filter-pills {
+    min-width: 100%;
+    gap: 5px;
+  }
+  .plant-pill {
+    padding: 8px 6px;
+    font-size: 0.74rem;
+    gap: 4px;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+}
+
 /* ==================== MOBILE-ONLY OPTIMIZATIONS (DESKTOP UNCHANGED) ==================== */
 .mobile-bottom-nav {
   display: none;
