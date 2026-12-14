@@ -1388,6 +1388,16 @@ function renderBrowseView(cat, isLoading) {
   }
 
   const emTypesLabel = (cat.masterEmTypes || []).filter((t) => t.startsWith('EM')).join(', ');
+  let catRepairCount = 0;
+  let catFaultCount = 0;
+  st.checkedItems.forEach((item) => {
+    const s = String(item.Status || '').trim();
+    if (s && s !== 'ปกติ') {
+      if (s.includes('ซ่อม')) catRepairCount += 1;
+      else catFaultCount += 1;
+    }
+  });
+  const catNormalCount = Math.max(0, st.checkedCount - catRepairCount - catFaultCount);
 
   const contentHtml = `
     <!-- Plant Filter Bar (KSP / KPPP) -->
@@ -1408,9 +1418,9 @@ function renderBrowseView(cat, isLoading) {
           </div>
         </div>
         <div class="monthly-stats-pills">
-          <span class="mp-pill ok">✅ ตรวจแล้ว ${st.checkedCount}</span>
-          <span class="mp-pill warn">⏳ ยังไม่ตรวจ ${st.uncheckedCount}</span>
-          ${st.abnormalCount > 0 ? `<span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ ผิดปกติ ${st.abnormalCount}</span>` : ''}
+          <span class="mp-pill ok">✅ อุปกรณ์ปกติ ${catNormalCount.toLocaleString()}</span>
+          <span class="mp-pill warn">🔧 อยู่ระหว่างซ่อมแซม ${catRepairCount.toLocaleString()}</span>
+          <span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ พบผิดปกติ ${catFaultCount.toLocaleString()}</span>
         </div>
       </div>
       <div class="emerald-bar-track">
