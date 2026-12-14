@@ -73,6 +73,12 @@ var SHEET_SCHEMAS = {
     'ตัวล็อกตำแหน่ง ล็อกตำแหน่งได้แน่นหนา', 'คันบังคับ แข็งแรง ควบคุมทิศทางง่าย',
     'โครงสร้างหลักไม่ชำรุด', 'หน้าแปลน', 'จุดหมุน/ข้อต่อ',
     'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+  ],
+  'EM10_AED': [
+    'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
+    'ตัวเครื่องและตู้เก็บ', 'ไฟแสดงสถานะพร้อมใช้งาน', 'แบตเตอรี่',
+    'แผ่นนำไฟฟ้า (Electrode Pads)', 'ชุดอุปกรณ์ปฐมพยาบาลเสริม',
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
   ]
 };
 

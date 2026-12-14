@@ -333,6 +333,33 @@ export const CATEGORIES = [
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
       { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
     ]
+  },
+  {
+    id: 'aed',
+    sheetName: 'EM10_AED',
+    shortName: 'AED',
+    thaiName: 'เครื่องกระตุกหัวใจไฟฟ้า (AED)',
+    screenTitle: 'EM10_AED',
+    image: './images/aed.svg',
+    masterEmTypes: ['EM10_AED', 'AED'],
+    emTypeMatch: ['EM10_AED', 'AED-', 'EM10'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น AED-ADM-01' },
+      { key: 'Location', label: 'สถานที่ติดตั้ง (Location)', type: 'text', required: true, placeholder: 'เช่น Admin_building_In_Front_HR_Office' },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+      { key: 'InspectDate', label: 'วันที่ตรวจ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectorName', label: 'ผู้ตรวจ (InspectorName)', type: 'select', options: DEFAULT_INSPECTORS, required: true, allowCustom: true },
+      { key: 'ตัวเครื่องและตู้เก็บ', label: '1. ตัวเครื่องและตู้เก็บ (ไม่มีสิ่งกีดขวาง)', type: 'check' },
+      { key: 'ไฟแสดงสถานะพร้อมใช้งาน', label: '2. ไฟแสดงสถานะพร้อมใช้งาน (Ready Indicator)', type: 'check' },
+      { key: 'แบตเตอรี่', label: '3. แบตเตอรี่ (สภาพและวันหมดอายุ)', type: 'check' },
+      { key: 'แผ่นนำไฟฟ้า (Electrode Pads)', label: '4. แผ่นนำไฟฟ้า (ซองปิดสนิท/ไม่หมดอายุ)', type: 'check' },
+      { key: 'ชุดอุปกรณ์ปฐมพยาบาลเสริม', label: '5. ชุดอุปกรณ์เสริม (กรรไกร/ถุงมือ/ผ้าเช็ด)', type: 'check' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
+      { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'เช่น วันหมดอายุแบตเตอรี่ / แผ่นแปะ...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
   }
 ];
 

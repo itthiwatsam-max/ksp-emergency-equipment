@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" fill="none">
+  <rect width="240" height="200" rx="20" fill="#FFFFFF"/>
+  <!-- Outer Green AED Cabinet -->
+  <rect x="48" y="24" width="144" height="152" rx="18" fill="#16A34A" stroke="#0F5132" stroke-width="4"/>
+  <!-- Inner White Panel -->
+  <rect x="60" y="36" width="120" height="106" rx="12" fill="#FFFFFF"/>
+  <!-- Red Heart -->
+  <path d="M120 124 C120 124, 78 98, 78 72 C78 58, 89 48, 102 48 C110 48, 117 53, 120 59 C123 53, 130 48, 138 48 C151 48, 162 58, 162 72 C162 98, 120 124, 120 124 Z" fill="#DC2626"/>
+  <!-- White Lightning Bolt inside Heart -->
+  <path d="M124 58 L108 86 L120 86 L114 110 L134 80 L121 80 Z" fill="#FFFFFF"/>
+  <!-- AED Text Badge -->
+  <text x="120" y="164" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="22" fill="#FFFFFF" letter-spacing="2">AED</text>
+</svg>

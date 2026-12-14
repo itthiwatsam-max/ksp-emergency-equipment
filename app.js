@@ -313,7 +313,6 @@ function renderGaugeSvg(percent, captionText = 'ตรวจแล้วปร�
 }
 
 function renderMonthBarHtml() {
-  const isPreview = isPreviewAllCheckedEnabled();
   return `
     <div class="month-bar-card">
       <div style="display:flex;align-items:center;gap:8px;">
@@ -330,10 +329,6 @@ function renderMonthBarHtml() {
         </div>
         <button type="button" class="icon-btn" id="btn-month-next" title="เดือนถัดไป">›</button>
         <button type="button" class="btn btn-mint btn-sm" id="btn-month-today">เดือนนี้</button>
-        <button type="button" class="btn ${isPreview ? 'btn-emerald' : 'btn-outline'} btn-sm" id="btn-toggle-preview"
-          title="สลับระหว่างโหมดตัวอย่างตรวจครบ 100% กับข้อมูลจริงจาก Google Sheets">
-          ${isPreview ? '🧪 โหมดตัวอย่าง 100% (กดเพื่อดูข้อมูลจริง)' : '🧪 โหมดตัวอย่าง 100%'}
-        </button>
       </div>
     </div>
   `;
@@ -344,7 +339,6 @@ function bindMonthBarEvents(onMonthChange) {
   const nextBtn = document.getElementById('btn-month-next');
   const todayBtn = document.getElementById('btn-month-today');
   const picker = document.getElementById('input-month-picker');
-  const previewBtn = document.getElementById('btn-toggle-preview');
 
   if (prevBtn) {
     prevBtn.addEventListener('click', () => {
@@ -372,23 +366,12 @@ function bindMonthBarEvents(onMonthChange) {
       }
     });
   }
-  if (previewBtn) {
-    previewBtn.addEventListener('click', () => {
-      const next = !isPreviewAllCheckedEnabled();
-      setPreviewAllCheckedEnabled(next);
-      state.browseTab = next ? 'checked' : 'unchecked';
-      showToast(
-        next ? 'เปิดโหมดจำลอง: แสดงข้อมูลตรวจครบ 100% ทุกอุปกรณ์' : 'สลับกลับไปแสดงข้อมูลจริงจาก Google Sheets',
-        'info'
-      );
-      onMonthChange();
-    });
-  }
 }
 
 /* ==================== PERSISTENT LEFT SIDEBAR SHELL ==================== */
 function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml = '', contentHtml = '' }) {
   const isLive = state.conn.mode !== 'demo';
+  const isPreview = isPreviewAllCheckedEnabled();
 
   const equipmentMenuHtml = CATEGORIES.map((cat, idx) => {
     const stat = getCategoryMonthlyStat(cat);
@@ -472,6 +455,18 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
                 <span class="sidebar-item-text">
                   <span class="sidebar-item-name">ทะเบียนอุปกรณ์</span>
                   <span class="sidebar-item-sub">EMMaster_List (${state.masterRecords.length})</span>
+                </span>
+              </button>
+              <button type="button" class="sidebar-item" id="sb-btn-toggle-preview">
+                <span class="sidebar-item-icon" style="font-size:1.05rem;">🧪</span>
+                <span class="sidebar-item-text">
+                  <span class="sidebar-item-name">โหมดตัวอย่าง 100%</span>
+                  <span class="sidebar-item-sub">${isPreview ? 'กำลังเปิด (กดเพื่อดูข้อมูลจริง)' : 'ปิดอยู่ (แสดงข้อมูลจริง)'}</span>
+                </span>
+                <span class="sidebar-item-badges">
+                  <span class="${isPreview ? 'sb-count' : 'sb-count'}" style="${isPreview ? 'background:var(--emerald-600);color:#fff;' : 'background:#e2e8f0;color:#475569;'}">
+                    ${isPreview ? 'ON' : 'OFF'}
+                  </span>
                 </span>
               </button>
               <button type="button" class="sidebar-item" id="sb-btn-settings">
@@ -577,6 +572,18 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
       state.browseTab = 'unchecked';
       navigate(`#/cat/${btn.dataset.navCat}`);
     });
+  });
+
+  document.getElementById('sb-btn-toggle-preview').addEventListener('click', () => {
+    const next = !isPreviewAllCheckedEnabled();
+    setPreviewAllCheckedEnabled(next);
+    state.browseTab = next ? 'checked' : 'unchecked';
+    toggleSidebar(false);
+    showToast(
+      next ? 'เปิดโหมดจำลอง: แสดงข้อมูลตรวจครบ 100% ทุกอุปกรณ์' : 'สลับกลับไปแสดงข้อมูลจริงจาก Google Sheets',
+      'info'
+    );
+    handleRoute();
   });
 
   document.getElementById('sb-btn-settings').addEventListener('click', () => {
