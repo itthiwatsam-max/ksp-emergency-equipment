@@ -281,6 +281,64 @@ function renderDonutSvg(percent, color) {
   `;
 }
 
+function renderAbnormalDonutSvg(segments, total) {
+  const r = 37;
+  const c = 2 * Math.PI * r;
+  let accumulated = 0;
+
+  const circles = segments
+    .map((seg) => {
+      const frac = total > 0 ? seg.count / total : 0;
+      const segLen = frac * c;
+      const offset = -accumulated;
+      accumulated += segLen;
+      return `<circle cx="48" cy="48" r="${r}" fill="none" stroke="${seg.color}" stroke-width="11"
+        stroke-dasharray="${segLen.toFixed(2)} ${(c - segLen).toFixed(2)}"
+        stroke-dashoffset="${offset.toFixed(2)}"
+        transform="rotate(-90 48 48)"></circle>`;
+    })
+    .join('');
+
+  return `
+    <div class="abnormal-donut-wrap">
+      <svg width="96" height="96" viewBox="0 0 96 96">
+        <circle cx="48" cy="48" r="${r}" fill="none" stroke="#fde2e4" stroke-width="11"></circle>
+        ${circles}
+      </svg>
+      <div class="abnormal-donut-center">
+        <div class="abnormal-donut-num">${total}</div>
+        <div class="abnormal-donut-lbl">ผิดปกติ</div>
+      </div>
+    </div>
+  `;
+}
+
+function extractAbnormalDetailText(cat, record) {
+  if (!record) return '';
+  const issues = [];
+
+  (cat.fields || []).forEach((f) => {
+    if (f.type === 'check') {
+      const val = String(record[f.key] || '').trim();
+      if (val === 'ผิดปกติ') {
+        issues.push(f.label.replace(/\s*\([^)]*\)\s*/g, '').replace(/^\d+\.\s*/, ''));
+      }
+    }
+  });
+
+  const dmg = String(record.Damaged_item_list || '').trim();
+  if (dmg && dmg !== 'ไม่มี' && dmg !== '-') {
+    issues.push(dmg);
+  }
+
+  const rem = String(record.Remark || '').trim();
+  if (rem && !rem.includes('ข้อมูลตัวอย่าง')) {
+    issues.push(rem);
+  }
+
+  return issues.length > 0 ? issues.join(' • ') : String(record.Status || 'ผิดปกติ');
+}
+
 function renderGaugeSvg(percent, captionText = 'ตรวจแล้วประจำเดือน') {
   const safePct = Math.max(0, Math.min(100, Math.round(percent)));
   const angleDeg = -90 + (safePct / 100) * 180;
@@ -770,6 +828,112 @@ function renderDashboardView(isLoading) {
   const plantKspTracked = CATEGORIES.reduce((acc, c) => acc + getCategoryMonthlyStat(c, 'KSP').totalMaster, 0);
   const plantKpppTracked = CATEGORIES.reduce((acc, c) => acc + getCategoryMonthlyStat(c, 'KPPP').totalMaster, 0);
 
+  const ABNORMAL_PALETTE = ['#ef636c', '#f59e0b', '#8b5cf6', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316', '#6366f1'];
+  const abnormalSegments = [];
+  const allAbnormalItems = [];
+
+  statsByCat.forEach(({ cat, st }) => {
+    const abnInCat = st.checkedItems.filter((item) => item.Status && item.Status !== 'ปกติ');
+    if (abnInCat.length > 0) {
+      const color = ABNORMAL_PALETTE[abnormalSegments.length % ABNORMAL_PALETTE.length];
+      abnormalSegments.push({
+        catId: cat.id,
+        name: cat.shortName,
+        thaiName: cat.thaiName,
+        count: abnInCat.length,
+        color
+      });
+      abnInCat.forEach((item) => {
+        allAbnormalItems.push({
+          cat,
+          color,
+          ID: item.ID,
+          Title: item.Title,
+          Location: item.Location || 'ไม่ระบุพื้นที่',
+          Plant: item.Plant || inferPlant(item),
+          Status: item.Status,
+          InspectDate: item.InspectDate || '',
+          Issue: extractAbnormalDetailText(cat, item.record)
+        });
+      });
+    }
+  });
+
+  allAbnormalItems.sort((a, b) => String(b.InspectDate).localeCompare(String(a.InspectDate)));
+
+  const abnormalPanelHtml = allAbnormalItems.length > 0
+    ? `
+      <div class="soft-card abnormal-panel">
+        <div class="card-head" style="margin-bottom:0;">
+          <div>
+            <div class="card-title" style="color:var(--coral-600);">⚠️ รายการอุปกรณ์ผิดปกติ / รอซ่อม</div>
+            <div class="card-sub">แยกตามชนิดอุปกรณ์ พื้นที่ รายการ และรหัส (คลิกเพื่อดูรายละเอียด)</div>
+          </div>
+          <span class="status-badge abnormal">พบ ${allAbnormalItems.length} รายการ</span>
+        </div>
+
+        <div class="abnormal-chart-row">
+          ${renderAbnormalDonutSvg(abnormalSegments, allAbnormalItems.length)}
+          <div class="abnormal-legend">
+            ${abnormalSegments
+              .map(
+                (seg) => `
+              <button type="button" class="abnormal-legend-chip" data-open-cat-abnormal="${seg.catId}">
+                <span class="legend-dot" style="background:${seg.color};"></span>
+                <span>${escapeHtml(seg.name)}</span>
+                <strong style="color:${seg.color};">${seg.count}</strong>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="abnormal-list">
+          ${allAbnormalItems
+            .map(
+              (ab) => `
+            <div class="abnormal-item-row" data-open-abnormal-cat="${ab.cat.id}" data-open-abnormal-id="${escapeHtml(ab.ID)}" role="button" tabindex="0">
+              <div class="abnormal-item-main">
+                <div class="abnormal-item-head">
+                  <span class="abnormal-code">${escapeHtml(ab.Title)}</span>
+                  <span class="abnormal-type-pill" style="border-color:${ab.color}44;color:${ab.color};background:${ab.color}14;">
+                    ${escapeHtml(ab.cat.shortName)}
+                  </span>
+                  ${getPlantBadgeHtml(ab.Plant)}
+                  ${getStatusBadgeHtml(ab.Status)}
+                </div>
+                <div class="abnormal-meta-grid">
+                  <span>📍 พื้นที่: <strong>${escapeHtml(ab.Location)}</strong></span>
+                  ${ab.InspectDate ? `<span>📅 ${escapeHtml(ab.InspectDate)}</span>` : ''}
+                </div>
+                <div class="abnormal-issue-text">🔧 รายการ: ${escapeHtml(ab.Issue)}</div>
+              </div>
+              <div style="color:var(--coral-500);font-size:1.25rem;font-weight:700;flex-shrink:0;">›</div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+    : `
+      <div class="soft-card abnormal-panel all-clear">
+        <div class="card-head" style="margin-bottom:0;">
+          <div>
+            <div class="card-title">⚠️ รายการอุปกรณ์ผิดปกติ / รอซ่อม</div>
+            <div class="card-sub">แยกตามชนิดอุปกรณ์ พื้นที่ รายการ และรหัส</div>
+          </div>
+          <span class="status-badge normal">ปกติทั้งหมด</span>
+        </div>
+        <div class="abnormal-clear-box">
+          <div style="font-size:2rem;">✅</div>
+          <div style="font-weight:700;font-size:0.98rem;">ไม่พบอุปกรณ์ผิดปกติในเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}</div>
+          <div style="font-size:0.78rem;color:var(--text-muted);">อุปกรณ์ที่ตรวจทั้งหมดอยู่ในสภาพปกติพร้อมใช้งาน</div>
+        </div>
+      </div>
+    `;
+
   const contentHtml = `
     ${mobileQuickStripHtml}
 
@@ -862,7 +1026,7 @@ function renderDashboardView(isLoading) {
       </div>
     </section>
 
-    <!-- Row 2: Gauge + Dual Rings -->
+    <!-- Row 2: Gauge + Abnormal Items Chart & List -->
     <section class="dash-charts-grid">
       <div class="soft-card" style="padding:16px 18px;display:flex;flex-direction:column;justify-content:center;">
         <div class="card-head" style="margin-bottom:6px;">
@@ -874,18 +1038,7 @@ function renderDashboardView(isLoading) {
         ${renderGaugeSvg(progressPct, 'ตรวจครบแล้ว')}
       </div>
 
-      <div class="donut-pair">
-        <div class="donut-card" style="justify-content:center;">
-          ${renderDonutSvg(progressPct, '#159862')}
-          <div class="donut-title">ตรวจแล้ว</div>
-          <div class="donut-sub">${completedMaster.toLocaleString()} รายการ</div>
-        </div>
-        <div class="donut-card" style="justify-content:center;">
-          ${renderDonutSvg(uncheckedPct, '#f59e0b')}
-          <div class="donut-title">ยังไม่ตรวจ</div>
-          <div class="donut-sub">${totalUnchecked.toLocaleString()} รายการ</div>
-        </div>
-      </div>
+      ${abnormalPanelHtml}
     </section>
 
     <!-- Row 3: All Equipment Categories -->
@@ -924,6 +1077,27 @@ function renderDashboardView(isLoading) {
     clearDataCache();
     state.allDataLoaded = false;
     renderDashboard(true);
+  });
+
+  appEl.querySelectorAll('[data-open-cat-abnormal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.searchQuery = '';
+      state.statusFilter = 'abnormal';
+      state.browseTab = 'checked';
+      state.browseLimit = 60;
+      navigate(`#/cat/${btn.dataset.openCatAbnormal}`);
+    });
+  });
+
+  appEl.querySelectorAll('[data-open-abnormal-id]').forEach((row) => {
+    const go = () => navigate(`#/cat/${row.dataset.openAbnormalCat}/detail/${row.dataset.openAbnormalId}`);
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        go();
+      }
+    });
   });
 
   appEl.querySelectorAll('[data-open-cat]').forEach((el) => {
