@@ -2,6 +2,7 @@ import {
   APP_META,
   CATEGORIES,
   CHECK_CHOICES,
+  PASS_FAIL_CHOICES,
   STATUS_CHOICES,
   MASTER_SHEET,
   getCategoryById,
@@ -27,7 +28,8 @@ import {
   updateRecord,
   deleteRecord,
   lookupMasterByCode,
-  exportSheetToCsv
+  exportSheetToCsv,
+  exportSheetToExcel
 } from './api.js';
 
 const appEl = document.getElementById('app');
@@ -124,8 +126,9 @@ function showToast(message, type = 'info') {
 function getStatusBadgeHtml(status) {
   const val = String(status || '').trim();
   if (!val) return '<span class="status-badge neutral">ยังไม่ระบุ</span>';
-  if (val === 'ปกติ' || val === 'ใช้งานได้') return `<span class="status-badge normal">${escapeHtml(val)}</span>`;
+  if (val === 'ปกติ' || val === 'ใช้งานได้' || val === 'ผ่าน') return `<span class="status-badge normal">${escapeHtml(val)}</span>`;
   if (val.includes('ซ่อม')) return `<span class="status-badge repair">${escapeHtml(val)}</span>`;
+  if (val.includes('ไม่มี') || val === 'N/A') return `<span class="status-badge neutral">${escapeHtml(val)}</span>`;
   return `<span class="status-badge abnormal">${escapeHtml(val)}</span>`;
 }
 
@@ -260,6 +263,298 @@ function bindPlantFilterEvents(onPlantChange) {
   });
 }
 
+/* ==================== PRINT / PDF REPORT GENERATORS ==================== */
+function openPrintableHtml(title, bodyHtml, landscape = false) {
+  const win = window.open('', '_blank');
+  if (!win) {
+    showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์/บันทึกเป็น PDF', 'error');
+    return;
+  }
+  win.document.write(`<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Sarabun', 'TH Sarabun New', sans-serif;
+      color: #111827;
+      font-size: 13px;
+      line-height: 1.4;
+      margin: 0;
+      padding: 16px;
+      background: #f8fafc;
+    }
+    .print-toolbar {
+      max-width: ${landscape ? '275mm' : '195mm'};
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .print-btn {
+      background: #159862;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .close-btn {
+      background: #e2e8f0;
+      color: #1e293b;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sheet-page {
+      max-width: ${landscape ? '275mm' : '195mm'};
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 18px 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #1f2937; padding: 5px 7px; vertical-align: middle; }
+    th { background: #f1f5f9; font-weight: 700; text-align: center; }
+    .sec-row td { background: #e8f5ee; font-weight: 700; }
+    .center { text-align: center; }
+    .check-mark { font-size: 15px; font-weight: 700; color: #0b5d3b; }
+    .fail-mark { font-size: 15px; font-weight: 700; color: #dc2626; }
+    .doc-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+    .doc-title { text-align: center; flex: 1; }
+    .doc-title h1 { margin: 0; font-size: 19px; }
+    .doc-title h2 { margin: 2px 0 0; font-size: 15px; font-weight: 600; color: #374151; }
+    .doc-meta { font-size: 12px; min-width: 175px; text-align: left; }
+    .remark-box { border: 1px solid #1f2937; min-height: 54px; padding: 8px 10px; margin-top: 10px; }
+    .sign-table { margin-top: 12px; }
+    .sign-table td { height: 34px; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .print-toolbar { display: none !important; }
+      .sheet-page { box-shadow: none; padding: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+    <button class="close-btn" onclick="window.close()">ปิดหน้าต่าง</button>
+  </div>
+  <div class="sheet-page">
+    ${bodyHtml}
+  </div>
+</body>
+</html>`);
+  win.document.close();
+}
+
+function formatThaiShortDate(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return dateStr || '';
+  const beShort = String(parseInt(m[1], 10) + 543).slice(-2);
+  return `${parseInt(m[3], 10)} / ${parseInt(m[2], 10)} / ${beShort}`;
+}
+
+function printSingleRecordPdf(cat, record) {
+  if (cat.id === 'fire_pump') {
+    const markPass = (k) => (String(record[k] || '').trim() === 'ผ่าน' ? '<span class="check-mark">✓</span>' : '');
+    const markFail = (k) => (String(record[k] || '').trim() === 'ไม่ผ่าน' ? '<span class="fail-mark">✗</span>' : '');
+    const v = (k) => escapeHtml(record[k] || '........');
+
+    const battNote = `แบตเตอรี่ 1: <strong>${v('แบตเตอรี่1_Volt')}</strong> volt &nbsp; <strong>${v('แบตเตอรี่1_Amp')}</strong> amp<br/>แบตเตอรี่ 2: <strong>${v('แบตเตอรี่2_Volt')}</strong> volt &nbsp; <strong>${v('แบตเตอรี่2_Amp')}</strong> amp`;
+    const fuelNote = `ระดับน้ำมัน <strong>${v('ระดับน้ำมัน_ลิตร')}</strong> ลิตร`;
+    const dieselNote = `เริ่ม <strong>${v('Diesel_เริ่ม_ชม')}</strong> ชม. / หยุด <strong>${v('Diesel_หยุด_ชม')}</strong> ชม.`;
+    const jockeyNote = `เริ่ม <strong>${v('Jockey_เริ่ม_psi')}</strong> psi / หยุด <strong>${v('Jockey_หยุด_psi')}</strong> psi`;
+
+    const bodyHtml = `
+      <div class="doc-header">
+        <div style="width:90px;font-weight:700;font-size:12px;color:#0b5d3b;">
+          KSP / KPPP<br/><span style="font-weight:400;color:#4b5563;">Safety Section</span>
+        </div>
+        <div class="doc-title">
+          <h1>แบบตรวจเช็คเครื่องสูบน้ำดับเพลิง</h1>
+          <h2>Fire pump inspection sheet</h2>
+        </div>
+        <div class="doc-meta">
+          <div>หมายเลขเอกสาร : <strong>${escapeHtml(cat.docCode || 'FM-022-15')}</strong></div>
+          <div>วันที่บังคับใช้ : <strong>${escapeHtml(cat.docEffectiveDate || '27/03/68')}</strong></div>
+          <div>แก้ไขครั้งที่ : <strong>${escapeHtml(cat.docRevision || '02')}</strong></div>
+        </div>
+      </div>
+
+      <table>
+        <tr>
+          <td style="width:18%;font-weight:700;background:#f8fafc;">ชื่อโรงงาน</td>
+          <td style="width:32%;">${escapeHtml(record.PlantName || 'KSP / KPPP')}</td>
+          <td style="width:18%;font-weight:700;background:#f8fafc;">วันที่ตรวจสอบ</td>
+          <td style="width:32%;">${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;background:#f8fafc;">ชื่อพื้นที่/อาคาร</td>
+          <td>${escapeHtml(record.Location || 'Fire Pump')}</td>
+          <td style="font-weight:700;background:#f8fafc;">หมายเลขเครื่อง</td>
+          <td><strong>${escapeHtml(record.Title || '-')}</strong></td>
+        </tr>
+      </table>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:52%;">รายการ</th>
+            <th style="width:9%;">ผ่าน</th>
+            <th style="width:9%;">ไม่ผ่าน</th>
+            <th style="width:30%;">หมายเหตุ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุกสัปดาห์)</td></tr>
+          <tr><td>1. สภาพเครื่องสูบน้ำดับเพลิง</td><td class="center">${markPass('สภาพเครื่องสูบน้ำดับเพลิง')}</td><td class="center">${markFail('สภาพเครื่องสูบน้ำดับเพลิง')}</td><td></td></tr>
+          <tr><td>2. สภาพระบบท่อและอุปกรณ์ยึดท่อ</td><td class="center">${markPass('สภาพระบบท่อและอุปกรณ์ยึดท่อ')}</td><td class="center">${markFail('สภาพระบบท่อและอุปกรณ์ยึดท่อ')}</td><td></td></tr>
+          <tr><td>3. สภาพห้องและการระบายอากาศภายในห้อง</td><td class="center">${markPass('สภาพห้องและการระบายอากาศภายในห้อง')}</td><td class="center">${markFail('สภาพห้องและการระบายอากาศภายในห้อง')}</td><td></td></tr>
+          <tr><td>4. ระดับความดันของแบตเตอรี่</td><td class="center">${markPass('ระดับความดันของแบตเตอรี่')}</td><td class="center">${markFail('ระดับความดันของแบตเตอรี่')}</td><td style="font-size:12px;">${battNote}</td></tr>
+          <tr><td>5. ระดับน้ำกลั่นในช่องแบตเตอรี่</td><td class="center">${markPass('ระดับน้ำกลั่นในช่องแบตเตอรี่')}</td><td class="center">${markFail('ระดับน้ำกลั่นในช่องแบตเตอรี่')}</td><td></td></tr>
+          <tr><td>6. ระดับน้ำหล่อเย็น</td><td class="center">${markPass('ระดับน้ำหล่อเย็น')}</td><td class="center">${markFail('ระดับน้ำหล่อเย็น')}</td><td></td></tr>
+          <tr><td>7. ระดับน้ำมันหล่อลื่น</td><td class="center">${markPass('ระดับน้ำมันหล่อลื่น')}</td><td class="center">${markFail('ระดับน้ำมันหล่อลื่น')}</td><td></td></tr>
+          <tr><td>8. ระดับน้ำมันเชื้อเพลิง (กรณีเครื่องยนต์ดีเซล)</td><td class="center">${markPass('ระดับน้ำมันเชื้อเพลิง')}</td><td class="center">${markFail('ระดับน้ำมันเชื้อเพลิง')}</td><td style="font-size:12px;">${fuelNote}</td></tr>
+          <tr><td>9. สภาพการอุดตันของตัวกรอง (strainer) ระบบน้ำหล่อเย็น</td><td class="center">${markPass('สภาพการอุดตันของตัวกรอง_strainer')}</td><td class="center">${markFail('สภาพการอุดตันของตัวกรอง_strainer')}</td><td></td></tr>
+
+          <tr class="sec-row"><td colspan="4">การทดสอบ (ทุกสัปดาห์)</td></tr>
+          <tr><td>1. การทำงานของเครื่องสูบน้ำดับเพลิงแบบเครื่องยนต์ดีเซล (30 นาที)</td><td class="center">${markPass('ทดสอบเครื่องยนต์ดีเซล_30นาที')}</td><td class="center">${markFail('ทดสอบเครื่องยนต์ดีเซล_30นาที')}</td><td></td></tr>
+          <tr><td>2. จำนวนชั่วโมงการทำงานของ Diesel pump</td><td class="center">${markPass('จำนวนชั่วโมง_Diesel_pump')}</td><td class="center">${markFail('จำนวนชั่วโมง_Diesel_pump')}</td><td style="font-size:12px;">${dieselNote}</td></tr>
+          <tr><td>3. การทำงานของ Jockey pump</td><td class="center">${markPass('การทำงาน_Jockey_pump')}</td><td class="center">${markFail('การทำงาน_Jockey_pump')}</td><td style="font-size:12px;">${jockeyNote}</td></tr>
+
+          <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุกเดือน)</td></tr>
+          <tr><td>1. ระดับน้ำในถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td><td class="center">${markPass('ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน')}</td><td class="center">${markFail('ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน')}</td><td></td></tr>
+
+          <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุก 6 เดือน)</td></tr>
+          <tr><td>1. สภาพถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td><td class="center">${markPass('สภาพถังน้ำดับเพลิง_ทุก6เดือน')}</td><td class="center">${markFail('สภาพถังน้ำดับเพลิง_ทุก6เดือน')}</td><td></td></tr>
+
+          <tr class="sec-row"><td colspan="4">การบำรุงรักษา (ทุก 1 ปี)</td></tr>
+          <tr><td>1. เปลี่ยนถ่ายน้ำมันเครื่องยนต์ (กรณีเครื่องยนต์ดีเซล)</td><td class="center">${markPass('เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี')}</td><td class="center">${markFail('เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี')}</td><td></td></tr>
+        </tbody>
+      </table>
+
+      <div class="remark-box">
+        <strong>ข้อเสนอแนะเพิ่มเติม:</strong><br/>
+        ${escapeHtml(record.Remark || '-')}
+      </div>
+
+      <table class="sign-table">
+        <tr>
+          <td style="width:55%;"><strong>ผู้ตรวจสอบ :</strong> ${escapeHtml(record.InspectorName || '')}</td>
+          <td style="width:45%;"><strong>วันที่ :</strong> ${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
+        </tr>
+        <tr>
+          <td><strong>ผู้รับรองการตรวจ :</strong> ${escapeHtml(record.ApproverName || '')}</td>
+          <td><strong>วันที่ :</strong> ${escapeHtml(record.ApprovedDate ? formatThaiShortDate(record.ApprovedDate) : '')}</td>
+        </tr>
+      </table>
+
+      ${
+        record.PhotoEqiupment
+          ? `<div style="margin-top:12px;text-align:center;">
+              <div style="font-weight:700;margin-bottom:6px;">รูปถ่ายประกอบการตรวจ</div>
+              <img src="${escapeHtml(record.PhotoEqiupment)}" style="max-width:340px;max-height:220px;border:1px solid #cbd5e1;border-radius:6px;" />
+            </div>`
+          : ''
+      }
+    `;
+    openPrintableHtml(`FM-022-15 Fire Pump - ${record.Title || ''} (${record.InspectDate || ''})`, bodyHtml, false);
+    return;
+  }
+
+  // Generic A4 PDF / Print sheet for all other 11 categories
+  const fieldRows = cat.fields
+    .filter((f) => f.type !== 'photo')
+    .map((f) => {
+      if (f.type === 'section') {
+        return `<tr class="sec-row"><td colspan="2">${escapeHtml(f.label)}</td></tr>`;
+      }
+      return `
+        <tr>
+          <td style="width:42%;font-weight:600;background:#f8fafc;">${escapeHtml(f.label)}</td>
+          <td>${escapeHtml(record[f.key] || '-')}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const photoHtml = cat.fields
+    .filter((f) => f.type === 'photo' && record[f.key])
+    .map(
+      (f) => `
+      <div style="display:inline-block;margin:6px;text-align:center;">
+        <img src="${escapeHtml(record[f.key])}" style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;" />
+        <div style="font-size:11px;color:#475569;">${escapeHtml(f.label)}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  const bodyHtml = `
+    <div class="doc-header">
+      <div class="doc-title">
+        <h1>ใบรายงานการตรวจสอบอุปกรณ์ฉุกเฉิน — ${escapeHtml(cat.shortName)}</h1>
+        <h2>${escapeHtml(cat.thaiName)} (${escapeHtml(APP_META.organization)})</h2>
+      </div>
+    </div>
+    <table>
+      <tbody>${fieldRows}</tbody>
+    </table>
+    ${photoHtml ? `<div style="margin-top:12px;text-align:center;">${photoHtml}</div>` : ''}
+    <table class="sign-table">
+      <tr>
+        <td style="width:55%;"><strong>ผู้ตรวจสอบ :</strong> ${escapeHtml(record.InspectorName || '')}</td>
+        <td style="width:45%;"><strong>วันที่ :</strong> ${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
+      </tr>
+    </table>
+  `;
+  openPrintableHtml(`${cat.shortName} - ${record.Title || ''}`, bodyHtml, false);
+}
+
+function printCategoryListPdf(cat, rows, subtitleText) {
+  const displayCols = cat.fields
+    .filter((f) => f.key && f.type !== 'section' && f.type !== 'photo' && f.type !== 'gps')
+    .slice(0, 8);
+
+  const thHtml = `<th>ลำดับ</th>` + displayCols.map((c) => `<th>${escapeHtml(c.label.replace(/\s*\([^)]*\)/g, ''))}</th>`).join('');
+  const trHtml = (rows || [])
+    .map(
+      (r, idx) => `
+      <tr>
+        <td class="center">${idx + 1}</td>
+        ${displayCols.map((c) => `<td>${escapeHtml(r[c.key] || '-')}</td>`).join('')}
+      </tr>
+    `
+    )
+    .join('');
+
+  const bodyHtml = `
+    <div class="doc-header">
+      <div class="doc-title">
+        <h1>รายงานสรุปการตรวจสอบ — ${escapeHtml(cat.shortName)} (${escapeHtml(cat.thaiName)})</h1>
+        <h2>${escapeHtml(subtitleText)} • จำนวนทั้งหมด ${(rows || []).length.toLocaleString()} รายการ</h2>
+      </div>
+    </div>
+    <table>
+      <thead><tr>${thHtml}</tr></thead>
+      <tbody>${trHtml || '<tr><td colspan="9" class="center">ไม่มีข้อมูล</td></tr>'}</tbody>
+    </table>
+  `;
+  openPrintableHtml(`รายงาน ${cat.shortName} - ${subtitleText}`, bodyHtml, true);
+}
+
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
 function renderDonutSvg(percent, color) {
   const safePct = Math.max(0, Math.min(100, Math.round(percent)));
@@ -318,9 +613,9 @@ function extractAbnormalDetailText(cat, record) {
   const issues = [];
 
   (cat.fields || []).forEach((f) => {
-    if (f.type === 'check') {
+    if (f.type === 'check' || f.type === 'passfail') {
       const val = String(record[f.key] || '').trim();
-      if (val === 'ผิดปกติ') {
+      if (val === 'ผิดปกติ' || val === 'ไม่ผ่าน') {
         issues.push(f.label.replace(/\s*\([^)]*\)\s*/g, '').replace(/^\d+\.\s*/, ''));
       }
     }
@@ -1469,10 +1764,11 @@ function renderBrowseView(cat, isLoading) {
                 <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
               </div>`
         }
-        <div style="display:flex;gap:6px;align-items:center;">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="icon-btn" id="btn-refresh" title="รีเฟรชข้อมูล">🔄</button>
           ${state.browseTab !== 'unchecked' ? `<button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>` : ''}
-          <button type="button" class="icon-btn" id="btn-export" title="ส่งออก CSV">📥</button>
+          <button type="button" class="btn btn-mint btn-sm" id="btn-export-excel" title="ดึงข้อมูลออกเป็นไฟล์ Excel (.xlsx)">📊 Excel</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-export-pdf" title="ปริ้นหรือบันทึกเป็น PDF">🖨️ PDF / ปริ้น</button>
         </div>
       </div>
     </div>
@@ -1514,15 +1810,45 @@ function renderBrowseView(cat, isLoading) {
     });
   }
 
-  document.getElementById('btn-export').addEventListener('click', () => {
+  document.getElementById('btn-export-excel').addEventListener('click', () => {
     if (state.browseTab === 'unchecked') {
-      exportSheetToCsv(`${cat.sheetName}_ยังไม่ตรวจ_${state.selectedMonth}`, st.uncheckedItems, ['Title', 'EmType', 'Location', 'Status']);
-      showToast('ส่งออกรายชื่อที่ยังไม่ตรวจเป็น CSV แล้ว', 'success');
+      const cols = [
+        { key: 'Title', label: 'รหัสอุปกรณ์' },
+        { key: 'EmType', label: 'ประเภท (EmType)' },
+        { key: 'Plant', label: 'โรงงาน' },
+        { key: 'Location', label: 'สถานที่ติดตั้ง' },
+        { key: 'Status', label: 'สถานะ' }
+      ];
+      const fmt = exportSheetToExcel(`${cat.sheetName}_ยังไม่ตรวจ_${state.selectedMonth}`, st.uncheckedItems, cols);
+      showToast(`ส่งออกรายชื่อที่ยังไม่ตรวจเป็น ${fmt.toUpperCase()} เรียบร้อยแล้ว`, 'success');
     } else {
-      const cols = cat.fields.map((f) => f.key);
-      const rows = state.browseTab === 'checked' ? st.monthRecords : state.records;
-      exportSheetToCsv(`${cat.sheetName}_${state.selectedMonth}`, rows, cols);
-      showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว', 'success');
+      const rows = state.browseTab === 'checked' ? st.checkedItems.map((c) => c.record || c) : filteredHistoryRecords;
+      const fmt = exportSheetToExcel(`${cat.sheetName}_${state.selectedMonth}`, rows, cat.fields);
+      showToast(`ส่งออกไฟล์ Excel (.${fmt}) เรียบร้อยแล้ว`, 'success');
+    }
+  });
+
+  document.getElementById('btn-export-pdf').addEventListener('click', () => {
+    if (state.browseTab === 'unchecked') {
+      const fakeCat = {
+        ...cat,
+        fields: [
+          { key: 'Title', label: 'รหัสอุปกรณ์' },
+          { key: 'Plant', label: 'โรงงาน' },
+          { key: 'Location', label: 'สถานที่ติดตั้ง' },
+          { key: 'EmType', label: 'ประเภท' },
+          { key: 'Status', label: 'สถานะ' }
+        ]
+      };
+      printCategoryListPdf(fakeCat, st.uncheckedItems, `รายการที่ยังไม่ตรวจ • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`);
+    } else {
+      const rows = state.browseTab === 'checked' ? st.checkedItems.map((c) => c.record || c) : filteredHistoryRecords;
+      if (cat.id === 'fire_pump' && rows.length === 1) {
+        printSingleRecordPdf(cat, rows[0]);
+      } else {
+        const lbl = state.browseTab === 'checked' ? 'รายการที่ตรวจแล้ว' : 'ประวัติการตรวจทั้งหมด';
+        printCategoryListPdf(cat, rows, `${lbl} • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`);
+      }
     }
   });
 
@@ -1617,9 +1943,12 @@ async function renderDetailScreen(catId, recordId) {
 
   const rowsHtml = nonPhotoFields
     .map((f) => {
+      if (f.type === 'section') {
+        return `<div class="detail-section-banner">${escapeHtml(f.label)}</div>`;
+      }
       const val = record[f.key];
       let renderedVal = escapeHtml(val || '-');
-      if (f.type === 'status' || f.type === 'check') {
+      if (f.type === 'status' || f.type === 'check' || f.type === 'passfail') {
         renderedVal = val ? getStatusBadgeHtml(val) : '<span style="color:var(--text-muted);">-</span>';
       } else if (f.type === 'gps' && val) {
         const cleanCoords = String(val).replace(/\s+/g, '');
@@ -1688,7 +2017,9 @@ async function renderDetailScreen(catId, recordId) {
 
     <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
       <button type="button" class="btn btn-outline" id="btn-back-list">‹ กลับหน้ารายการ</button>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-mint" id="btn-detail-excel">📊 Excel</button>
+        <button type="button" class="btn btn-outline" id="btn-detail-pdf">🖨️ ปริ้น / PDF</button>
         <button type="button" class="btn btn-coral" id="btn-delete-bottom">🗑️ ลบรายการ</button>
         <button type="button" class="btn btn-emerald" id="btn-edit-bottom">✏️ แก้ไขข้อมูล</button>
       </div>
@@ -1701,6 +2032,7 @@ async function renderDetailScreen(catId, recordId) {
     topbarSubtitle: escapeHtml(cat.thaiName),
     topbarActionsHtml: `
       <button type="button" class="icon-btn" id="btn-top-back" title="กลับหน้ารายการ">‹</button>
+      <button type="button" class="icon-btn" id="btn-top-pdf" title="ปริ้น / บันทึก PDF">🖨️</button>
       <button type="button" class="icon-btn coral" id="btn-delete" title="ลบรายการ">🗑️</button>
       <button type="button" class="icon-btn emerald" id="btn-edit" title="แก้ไขรายการ">✏️</button>
     `,
@@ -1745,6 +2077,12 @@ async function renderDetailScreen(catId, recordId) {
 
   document.getElementById('btn-top-back').addEventListener('click', goBack);
   document.getElementById('btn-back-list').addEventListener('click', goBack);
+  document.getElementById('btn-top-pdf').addEventListener('click', () => printSingleRecordPdf(cat, record));
+  document.getElementById('btn-detail-pdf').addEventListener('click', () => printSingleRecordPdf(cat, record));
+  document.getElementById('btn-detail-excel').addEventListener('click', () => {
+    const fmt = exportSheetToExcel(`${cat.sheetName}_${record.Title || record.ID}`, [record], cat.fields);
+    showToast(`ส่งออกไฟล์ Excel (.${fmt}) เรียบร้อยแล้ว`, 'success');
+  });
   document.getElementById('btn-edit').addEventListener('click', goEdit);
   document.getElementById('btn-edit-bottom').addEventListener('click', goEdit);
   document.getElementById('btn-delete').addEventListener('click', doDelete);
@@ -1783,8 +2121,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
       ...state.formDraft
     };
     cat.fields.forEach((f) => {
+      if (f.type === 'section') return;
       if (f.type === 'check' && !initialData[f.key]) {
         initialData[f.key] = 'ปกติ';
+      } else if (f.type === 'passfail' && !initialData[f.key]) {
+        initialData[f.key] = 'ผ่าน';
+      } else if (f.key === 'PlantName' && !initialData[f.key]) {
+        initialData[f.key] = 'KSP / KPPP';
       }
     });
     state.formDraft = {};
@@ -1799,20 +2142,24 @@ async function renderFormScreen(catId, mode, recordId = null) {
   const formValues = { ...initialData };
 
   const renderFieldHtml = (f) => {
+    if (f.type === 'section') {
+      return `<div class="form-section-banner">${escapeHtml(f.label)}</div>`;
+    }
     const val = formValues[f.key] !== undefined && formValues[f.key] !== null ? String(formValues[f.key]) : '';
     const star = f.required ? '<span class="req-star">*</span>' : '';
 
-    if (f.type === 'check') {
+    if (f.type === 'check' || f.type === 'passfail') {
+      const choices = f.type === 'passfail' ? PASS_FAIL_CHOICES : CHECK_CHOICES;
       return `
         <div class="field-group" data-field-group="${escapeHtml(f.key)}">
           <label class="field-label">${escapeHtml(f.label)} ${star}</label>
           <div class="check-pills">
-            ${CHECK_CHOICES.map((opt) => {
+            ${choices.map((opt) => {
               const selClass =
                 val === opt
-                  ? opt === 'ปกติ'
+                  ? opt === 'ปกติ' || opt === 'ผ่าน'
                     ? 'selected-normal'
-                    : opt === 'ผิดปกติ'
+                    : opt === 'ผิดปกติ' || opt === 'ไม่ผ่าน'
                     ? 'selected-abnormal'
                     : 'selected-na'
                   : '';
@@ -1860,11 +2207,12 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
     if (f.type === 'date') {
       const fid = fieldId(f.key);
+      const defaultDateVal = f.required ? (val || getTodayIso()) : val;
       return `
         <div class="field-group">
           <label class="field-label" for="${fid}">${escapeHtml(f.label)} ${star}</label>
           <input class="form-input" id="${fid}" name="${escapeHtml(f.key)}" type="date"
-            value="${escapeHtml(val || getTodayIso())}" ${f.required ? 'required' : ''} />
+            value="${escapeHtml(defaultDateVal)}" ${f.required ? 'required' : ''} />
         </div>
       `;
     }
@@ -2022,10 +2370,12 @@ async function renderFormScreen(catId, mode, recordId = null) {
     cat.fields.forEach((f) => {
       if (f.type === 'check' || f.type === 'status') {
         formValues[f.key] = 'ปกติ';
+      } else if (f.type === 'passfail') {
+        formValues[f.key] = 'ผ่าน';
       }
     });
     syncChecklistUi();
-    showToast('ตั้งค่าทุกรายการเป็น "ปกติ" แล้ว', 'success');
+    showToast('ตั้งค่าทุกรายการเป็น "ปกติ / ผ่าน" แล้ว', 'success');
   });
 
   function syncChecklistUi() {
@@ -2034,7 +2384,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
       const v = btn.dataset.checkVal;
       btn.classList.remove('selected-normal', 'selected-abnormal', 'selected-na');
       if (formValues[k] === v) {
-        btn.classList.add(v === 'ปกติ' ? 'selected-normal' : v === 'ผิดปกติ' ? 'selected-abnormal' : 'selected-na');
+        btn.classList.add(
+          v === 'ปกติ' || v === 'ผ่าน'
+            ? 'selected-normal'
+            : v === 'ผิดปกติ' || v === 'ไม่ผ่าน'
+            ? 'selected-abnormal'
+            : 'selected-na'
+        );
       }
     });
     appEl.querySelectorAll('[data-status-key]').forEach((btn) => {
@@ -2052,7 +2408,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
       const k = btn.dataset.checkKey;
       const v = btn.dataset.checkVal;
       formValues[k] = v;
-      if (v === 'ผิดปกติ') {
+      if (v === 'ผิดปกติ' || v === 'ไม่ผ่าน') {
         formValues.Status = 'ผิดปกติ';
       }
       syncChecklistUi();
@@ -2138,12 +2494,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
   async function submitForm() {
     for (const f of cat.fields) {
-      if (f.type === 'check' || f.type === 'status' || f.type === 'photo') continue;
+      if (f.type === 'section' || f.type === 'check' || f.type === 'passfail' || f.type === 'status' || f.type === 'photo') continue;
       const el = document.getElementById(fieldId(f.key));
       if (el) formValues[f.key] = el.value.trim();
     }
 
     for (const f of cat.fields) {
+      if (f.type === 'section') continue;
       if (f.required && !String(formValues[f.key] || '').trim()) {
         showToast(`กรุณากรอก "${f.label}"`, 'error');
         const el = document.getElementById(fieldId(f.key));
@@ -2528,7 +2885,8 @@ function openAddMasterModal() {
     { val: 'Fire Truck', lbl: 'Fire Truck (รถดับเพลิง)' },
     { val: 'FireFighting Suit', lbl: 'FireFighting Suit (ชุดดับเพลิง)' },
     { val: 'Fire Monitor', lbl: 'Fire Monitor (ปืนฉีดน้ำดับเพลิงประจำที่)' },
-    { val: 'EM10_AED', lbl: 'EM10_AED (เครื่อง AED)' }
+    { val: 'EM10_AED', lbl: 'EM10_AED (เครื่อง AED)' },
+    { val: 'Fire Pump', lbl: 'Fire Pump (เครื่องสูบน้ำดับเพลิง FM-022-15)' }
   ]
     .map((o) => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.lbl)}</option>`)
     .join('');

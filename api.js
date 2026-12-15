@@ -56,7 +56,10 @@ const FALLBACK_SAMPLE_ITEMS = {
     EmType: 'Fire Monitor',
     Location: `จุดติดตั้ง Fire Monitor #${i + 1}`,
     Plant: 'KPPP'
-  }))
+  })),
+  fire_pump: [
+    { Title: 'FP-001', EmType: 'Fire Pump', Location: 'ห้อง Fire Pump (KSP / KPPP)', Plant: 'KSP' }
+  ]
 };
 
 export function buildSimulatedRecordsForCategory(cat, monthStr, masterList) {
@@ -68,7 +71,7 @@ export function buildSimulatedRecordsForCategory(cat, monthStr, masterList) {
 
   return items.map((m, idx) => {
     const day = String((idx % 10) + 1).padStart(2, '0');
-    const inspector = DEFAULT_INSPECTORS[idx % DEFAULT_INSPECTORS.length];
+    const inspector = cat.id === 'fire_pump' ? 'กานต์เทพ' : DEFAULT_INSPECTORS[idx % DEFAULT_INSPECTORS.length];
     const rec = {
       ID: `SIM-${cat.id}-${idx + 1}`,
       _simulated: true,
@@ -82,15 +85,40 @@ export function buildSimulatedRecordsForCategory(cat, monthStr, masterList) {
     };
 
     cat.fields.forEach((f) => {
+      if (f.type === 'section' || !f.key) return;
       if (rec[f.key] !== undefined) return;
       if (f.type === 'check') {
         rec[f.key] = 'ปกติ';
+      } else if (f.type === 'passfail') {
+        rec[f.key] = 'ผ่าน';
       } else if (f.type === 'number') {
         rec[f.key] = '1';
       } else if (f.type === 'gps') {
         rec[f.key] = '17.304521, 102.812430';
       } else if (f.key === 'Damaged_item_list') {
         rec[f.key] = 'ไม่มี';
+      } else if (f.key === 'PlantName') {
+        rec[f.key] = 'KSP / KPPP';
+      } else if (f.key === 'แบตเตอรี่1_Volt') {
+        rec[f.key] = '13.2';
+      } else if (f.key === 'แบตเตอรี่1_Amp') {
+        rec[f.key] = '6';
+      } else if (f.key === 'แบตเตอรี่2_Volt') {
+        rec[f.key] = '13.3';
+      } else if (f.key === 'แบตเตอรี่2_Amp') {
+        rec[f.key] = '7';
+      } else if (f.key === 'ระดับน้ำมัน_ลิตร') {
+        rec[f.key] = '1100';
+      } else if (f.key === 'Diesel_เริ่ม_ชม') {
+        rec[f.key] = '192.1';
+      } else if (f.key === 'Diesel_หยุด_ชม') {
+        rec[f.key] = '192.6';
+      } else if (f.key === 'Jockey_เริ่ม_psi') {
+        rec[f.key] = '100';
+      } else if (f.key === 'Jockey_หยุด_psi') {
+        rec[f.key] = '125';
+      } else if (f.key === 'ApproverName' || f.key === 'ApprovedDate') {
+        rec[f.key] = '';
       } else if (f.type === 'text') {
         rec[f.key] = 'ครบถ้วน / ปกติ';
       } else if (f.type === 'photo') {
@@ -121,7 +149,7 @@ export function clearDataCache(sheetName = null) {
 export async function loadBundledMasterList() {
   if (bundledMasterCache) return bundledMasterCache;
   try {
-    const res = await fetch('./data/master-equipment.json?v=20261214a', { cache: 'no-cache' });
+    const res = await fetch('./data/master-equipment.json?v=20261216a', { cache: 'no-cache' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json)) {
@@ -648,4 +676,44 @@ export function exportSheetToCsv(sheetName, rows, columns) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Exports rows to a genuine Excel (.xlsx) file via SheetJS (with automatic CSV fallback if offline).
+ * fieldDefs: array of { key, label } (excluding section headers & photo blobs)
+ */
+export function exportSheetToExcel(filePrefix, rows, fieldDefs) {
+  const cols = (fieldDefs || []).filter((f) => f && f.key && f.type !== 'section' && f.type !== 'photo');
+
+  if (typeof window !== 'undefined' && window.XLSX) {
+    const headerRow = ['ลำดับ', ...cols.map((c) => c.label || c.key)];
+    const dataRows = (rows || []).map((r, idx) => [
+      idx + 1,
+      ...cols.map((c) => {
+        const val = r[c.key];
+        return val === undefined || val === null ? '' : String(val);
+      })
+    ]);
+
+    const aoa = [headerRow, ...dataRows];
+    const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = headerRow.map((h, colIdx) => {
+      let maxLen = String(h).length;
+      dataRows.slice(0, 100).forEach((row) => {
+        const len = String(row[colIdx] || '').length;
+        if (len > maxLen) maxLen = len;
+      });
+      return { wch: Math.min(42, Math.max(10, maxLen + 4)) };
+    });
+
+    const wb = window.XLSX.utils.book_new();
+    const safeSheetName = String(filePrefix || 'Report').replace(/[\\/?*[\]:]/g, '_').slice(0, 31) || 'Report';
+    window.XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+    window.XLSX.writeFile(wb, `${filePrefix}_${getTodayStr()}.xlsx`);
+    return 'xlsx';
+  }
+
+  // Fallback to UTF-8 BOM CSV if SheetJS CDN is unavailable
+  exportSheetToCsv(filePrefix, rows, cols.map((c) => c.key));
+  return 'csv';
 }

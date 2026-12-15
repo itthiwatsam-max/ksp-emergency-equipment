@@ -13,6 +13,10 @@ export const APP_META = {
 
 export const CHECK_CHOICES = ['ปกติ', 'ผิดปกติ', 'ไม่มี / N/A'];
 
+export const PASS_FAIL_CHOICES = ['ผ่าน', 'ไม่ผ่าน', 'ไม่มี / N/A'];
+
+export const FACTORY_CHOICES = ['KSP / KPPP', 'KSP', 'KPPP'];
+
 export const STATUS_CHOICES = ['ปกติ', 'ผิดปกติ', 'อยู่ระหว่างซ่อมแซม'];
 
 export const DAMAGED_CHOICES = [
@@ -358,6 +362,65 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'เช่น วันหมดอายุแบตเตอรี่ / แผ่นแปะ...' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'fire_pump',
+    sheetName: 'Fire Pump',
+    shortName: 'Fire Pump',
+    thaiName: 'เครื่องสูบน้ำดับเพลิง (FM-022-15)',
+    screenTitle: 'Fire Pump Inspection Sheet',
+    docCode: 'FM-022-15',
+    docEffectiveDate: '27/03/68',
+    docRevision: '02',
+    image: './images/fire-pump.jpg',
+    masterEmTypes: ['Fire Pump', 'EM11_Fire_Pump'],
+    emTypeMatch: ['Fire Pump', 'FP-', 'EM11'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'หมายเลขเครื่อง (Title)', type: 'text', required: true, placeholder: 'เช่น FP-001' },
+      { key: 'PlantName', label: 'ชื่อโรงงาน', type: 'select', options: FACTORY_CHOICES, required: true, allowCustom: true },
+      { key: 'Location', label: 'ชื่อพื้นที่/อาคาร (Location)', type: 'text', required: true, placeholder: 'เช่น Fire Pump / ห้องเครื่องสูบน้ำดับเพลิง' },
+      { key: 'InspectDate', label: 'วันที่ตรวจสอบ (InspectDate)', type: 'date', required: true },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+
+      { type: 'section', label: '📋 การตรวจสอบ (ทุกสัปดาห์)' },
+      { key: 'สภาพเครื่องสูบน้ำดับเพลิง', label: '1. สภาพเครื่องสูบน้ำดับเพลิง', type: 'passfail' },
+      { key: 'สภาพระบบท่อและอุปกรณ์ยึดท่อ', label: '2. สภาพระบบท่อและอุปกรณ์ยึดท่อ', type: 'passfail' },
+      { key: 'สภาพห้องและการระบายอากาศภายในห้อง', label: '3. สภาพห้องและการระบายอากาศภายในห้อง', type: 'passfail' },
+      { key: 'ระดับความดันของแบตเตอรี่', label: '4. ระดับความดันของแบตเตอรี่', type: 'passfail' },
+      { key: 'แบตเตอรี่1_Volt', label: '↳ แบตเตอรี่ 1 (Volt)', type: 'text', placeholder: 'เช่น 13.2' },
+      { key: 'แบตเตอรี่1_Amp', label: '↳ แบตเตอรี่ 1 (Amp)', type: 'text', placeholder: 'เช่น 6' },
+      { key: 'แบตเตอรี่2_Volt', label: '↳ แบตเตอรี่ 2 (Volt)', type: 'text', placeholder: 'เช่น 13.3' },
+      { key: 'แบตเตอรี่2_Amp', label: '↳ แบตเตอรี่ 2 (Amp)', type: 'text', placeholder: 'เช่น 7' },
+      { key: 'ระดับน้ำกลั่นในช่องแบตเตอรี่', label: '5. ระดับน้ำกลั่นในช่องแบตเตอรี่', type: 'passfail' },
+      { key: 'ระดับน้ำหล่อเย็น', label: '6. ระดับน้ำหล่อเย็น', type: 'passfail' },
+      { key: 'ระดับน้ำมันหล่อลื่น', label: '7. ระดับน้ำมันหล่อลื่น', type: 'passfail' },
+      { key: 'ระดับน้ำมันเชื้อเพลิง', label: '8. ระดับน้ำมันเชื้อเพลิง (กรณีเครื่องยนต์ดีเซล)', type: 'passfail' },
+      { key: 'ระดับน้ำมัน_ลิตร', label: '↳ ระดับน้ำมัน (ลิตร)', type: 'text', placeholder: 'เช่น 1100' },
+      { key: 'สภาพการอุดตันของตัวกรอง_strainer', label: '9. สภาพการอุดตันของตัวกรอง (strainer) ระบบน้ำหล่อเย็น', type: 'passfail' },
+
+      { type: 'section', label: '⚙️ การทดสอบ (ทุกสัปดาห์)' },
+      { key: 'ทดสอบเครื่องยนต์ดีเซล_30นาที', label: '1. การทำงานของเครื่องสูบน้ำดับเพลิงแบบเครื่องยนต์ดีเซล (30 นาที)', type: 'passfail' },
+      { key: 'จำนวนชั่วโมง_Diesel_pump', label: '2. จำนวนชั่วโมงการทำงานของ Diesel pump', type: 'passfail' },
+      { key: 'Diesel_เริ่ม_ชม', label: '↳ Diesel pump เริ่ม (ชม.)', type: 'text', placeholder: 'เช่น 192.1' },
+      { key: 'Diesel_หยุด_ชม', label: '↳ Diesel pump หยุด (ชม.)', type: 'text', placeholder: 'เช่น 192.6' },
+      { key: 'การทำงาน_Jockey_pump', label: '3. การทำงานของ Jockey pump', type: 'passfail' },
+      { key: 'Jockey_เริ่ม_psi', label: '↳ Jockey pump เริ่ม (psi)', type: 'text', placeholder: 'เช่น 100' },
+      { key: 'Jockey_หยุด_psi', label: '↳ Jockey pump หยุด (psi)', type: 'text', placeholder: 'เช่น 125' },
+
+      { type: 'section', label: '📅 การตรวจสอบตามรอบ (ทุกเดือน / 6 เดือน / 1 ปี)' },
+      { key: 'ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน', label: 'ทุกเดือน: 1. ระดับน้ำในถังน้ำดับเพลิง/บ่อน้ำดับเพลิง', type: 'passfail' },
+      { key: 'สภาพถังน้ำดับเพลิง_ทุก6เดือน', label: 'ทุก 6 เดือน: 1. สภาพถังน้ำดับเพลิง/บ่อน้ำดับเพลิง', type: 'passfail' },
+      { key: 'เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี', label: 'ทุก 1 ปี: 1. เปลี่ยนถ่ายน้ำมันเครื่องยนต์ (กรณีเครื่องยนต์ดีเซล)', type: 'passfail' },
+
+      { type: 'section', label: '✍️ สรุปผลและการรับรอง' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'ข้อเสนอแนะเพิ่มเติม (Remark)', type: 'textarea', placeholder: 'รายละเอียดหรือข้อเสนอแนะเพิ่มเติม...' },
+      { key: 'InspectorName', label: 'ผู้ตรวจสอบ (InspectorName)', type: 'select', options: ['กานต์เทพ', ...DEFAULT_INSPECTORS], required: true, allowCustom: true },
+      { key: 'ApproverName', label: 'ผู้รับรองการตรวจ', type: 'text', placeholder: 'ชื่อผู้รับรองการตรวจ' },
+      { key: 'ApprovedDate', label: 'วันที่รับรอง', type: 'date' },
       { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
     ]
   }
