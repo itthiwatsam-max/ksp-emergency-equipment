@@ -26,7 +26,7 @@ export function setPreviewAllCheckedEnabled(enabled) {
   localStorage.setItem(STORAGE_KEYS.PREVIEW_ALL_CHECKED, enabled ? '1' : '0');
 }
 
-const KPPP_PATTERN = /(boiler|bl\d|[-_]bl\b|\bbl\b|tg\d|\btg\b|water|wt\d|[-_]wt\b|ผลิตไอน้ำ|โรงไฟฟ้า|kppp|power|turbine|cooling\s*tower|substation|switchgear|^fm-)/i;
+const KPPP_PATTERN = /(boiler|bl\d|[-_]bl\b|\bbl\b|tg\d|\btg\b|water|wt\d|[-_]wt\b|ผลิตไอน้ำ|โรงไฟฟ้า|kppp|power|turbine|cooling\s*tower|substation|switchgear|^fm-|^fhc-(bg|cb)-|รอบลานกากอ้อย)/i;
 
 export function inferPlant(item) {
   if (!item) return 'KSP';
@@ -149,7 +149,7 @@ export function clearDataCache(sheetName = null) {
 export async function loadBundledMasterList() {
   if (bundledMasterCache) return bundledMasterCache;
   try {
-    const res = await fetch('./data/master-equipment.json?v=20261216a', { cache: 'no-cache' });
+    const res = await fetch('./data/master-equipment.json?v=20261225a', { cache: 'no-cache' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json)) {
