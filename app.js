@@ -502,12 +502,23 @@ function printSingleRecordPdf(cat, record) {
     )
     .join('');
 
+  const docMetaHtml = cat.docCode
+    ? `
+      <div class="doc-meta">
+        <div>หมายเลขเอกสาร : <strong>${escapeHtml(cat.docCode)}</strong></div>
+        ${cat.docEffectiveDate ? `<div>วันที่บังคับใช้ : <strong>${escapeHtml(cat.docEffectiveDate)}</strong></div>` : ''}
+        ${cat.docRevision ? `<div>แก้ไขครั้งที่ : <strong>${escapeHtml(cat.docRevision)}</strong></div>` : ''}
+      </div>
+    `
+    : '';
+
   const bodyHtml = `
     <div class="doc-header">
       <div class="doc-title">
         <h1>ใบรายงานการตรวจสอบอุปกรณ์ฉุกเฉิน — ${escapeHtml(cat.shortName)}</h1>
         <h2>${escapeHtml(cat.thaiName)} (${escapeHtml(APP_META.organization)})</h2>
       </div>
+      ${docMetaHtml}
     </div>
     <table>
       <tbody>${fieldRows}</tbody>
