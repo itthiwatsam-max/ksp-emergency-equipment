@@ -70,6 +70,7 @@ export const CATEGORIES = [
     sheetName: 'EM02_Fire_Exit',
     shortName: 'Fire Exit',
     thaiName: 'ป้ายทางออกฉุกเฉิน',
+    reportTitle: 'Fire Exit Inspection Report',
     screenTitle: 'EM02_Fire_Exit',
     image: './images/fire-exit.png',
     masterEmTypes: ['EM08_Fire_Exit', 'Fire Exit'],
@@ -89,7 +90,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -97,6 +99,7 @@ export const CATEGORIES = [
     sheetName: 'EM03_Emergency_Light_Logs',
     shortName: 'Emergency light',
     thaiName: 'ไฟฉุกเฉิน',
+    reportTitle: 'Emergency Light Inspection Report',
     screenTitle: 'EM03_Emergency_Light_Logs',
     image: './images/emergency-light.png',
     masterEmTypes: ['EM03_Emergency_Light', 'Emergency Light', 'Emergency light'],
@@ -116,7 +119,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -124,6 +128,7 @@ export const CATEGORIES = [
     sheetName: 'Manual Pull Station',
     shortName: 'Manual pull',
     thaiName: 'สัญญาณแจ้งเหตุเพลิงไหม้',
+    reportTitle: 'Fire Alarm Inspection Report',
     screenTitle: 'Manual Pull Station',
     image: './images/manual-pull.png',
     masterEmTypes: ['EM01_Fire_Alarm', 'Manual Pull', 'Manual Pull Station'],
@@ -142,7 +147,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -150,6 +156,7 @@ export const CATEGORIES = [
     sheetName: 'Fire Hose',
     shortName: 'Fire Hose',
     thaiName: 'ตู้สายฉีดน้ำดับเพลิง',
+    reportTitle: 'Fire Hose and Stand pipe Inspection Report',
     screenTitle: 'Fire Hose',
     image: './images/fire-hose.png',
     masterEmTypes: ['EM05_Fire_Hose', 'EM07_Fire_Department_Connection', 'Fire Hose'],
@@ -171,7 +178,8 @@ export const CATEGORIES = [
       { key: 'รองเท้า', label: 'รองเท้า / อุปกรณ์เสริม', type: 'text', placeholder: 'เช่น ครบ / ปกติ' },
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -179,6 +187,7 @@ export const CATEGORIES = [
     sheetName: 'Shower Eye wash',
     shortName: 'Shower & Eye wash',
     thaiName: 'ฝักบัวและอ่างล้างตาฉุกเฉิน',
+    reportTitle: 'Emergency Shower & Eye Wash Inspection Report',
     screenTitle: 'Shower Eye wash',
     image: './images/shower-eyewash.png',
     masterEmTypes: ['EM04_Emergency_Shower', 'Shower Eye wash', 'Shower & Eye wash'],
@@ -197,7 +206,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -205,6 +215,7 @@ export const CATEGORIES = [
     sheetName: 'Chemical Absorbance',
     shortName: 'วัสดุดูดซับ',
     thaiName: 'ชุดดูดซับสารเคมี',
+    reportTitle: 'Chemical Absorbance Inspection Report',
     screenTitle: 'Chemical Absorbance',
     image: './images/chemical.png',
     masterEmTypes: ['EM09_Chemical_Absorbance', 'EM06_Chemical Recovery_Equipment_Cabinet', 'Chemical Absorbance', 'วัสดุดูดซับ'],
@@ -226,7 +237,8 @@ export const CATEGORIES = [
       { key: 'ป้ายสแตนสารเคมีหกรั่วไหล', label: 'ป้ายสแตนสารเคมีหกรั่วไหล', type: 'check' },
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -234,6 +246,7 @@ export const CATEGORIES = [
     sheetName: 'SCBA',
     shortName: 'SCBA',
     thaiName: 'เครื่องช่วยหายใจ (SCBA)',
+    reportTitle: 'SCBA Inspection Report',
     screenTitle: 'SCBA',
     image: './images/scba.png',
     masterEmTypes: ['SCBA'],
@@ -256,7 +269,8 @@ export const CATEGORIES = [
       { key: 'เกจวัดแรงดัน', label: 'เกจวัดแรงดัน', type: 'check' },
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'เช่น แรงดันถัง 300 Bar...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -264,6 +278,7 @@ export const CATEGORIES = [
     sheetName: 'Fire Tuck',
     shortName: 'Fire Truck',
     thaiName: 'รถดับเพลิง (FM-022-59)',
+    reportTitle: 'Fire Truck Inspection Report',
     screenTitle: 'Fire Truck',
     docCode: 'FM-022-59',
     docEffectiveDate: '23/04/68',
@@ -293,7 +308,8 @@ export const CATEGORIES = [
       { key: 'PhotoEqiupment', label: 'รูปถ่ายที่ 1 (PhotoEqiupment)', type: 'photo' },
       { key: 'Photo02', label: 'รูปถ่ายที่ 2 (Photo02)', type: 'photo' },
       { key: 'Photo03', label: 'รูปถ่ายที่ 3 (Photo03)', type: 'photo' },
-      { key: 'Photo04', label: 'รูปถ่ายที่ 4 (Photo04)', type: 'photo' }
+      { key: 'Photo04', label: 'รูปถ่ายที่ 4 (Photo04)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -301,6 +317,7 @@ export const CATEGORIES = [
     sheetName: 'รายการตรวจชุดดับเพลิง',
     shortName: 'ชุดดับเพลิง',
     thaiName: 'รายการตรวจชุดดับเพลิง',
+    reportTitle: 'Firefighting Suit Inspection Report',
     screenTitle: 'FireFighting Suit',
     image: './images/firefighting-suit.svg',
     masterEmTypes: ['FireFighting Suit', 'Firefighting Suit', 'ชุดดับเพลิง'],
@@ -319,7 +336,8 @@ export const CATEGORIES = [
       { key: 'รองเท้าบูทดับเพลิง', label: 'รองเท้าบูทดับเพลิง (จำนวน/คู่)', type: 'number', placeholder: 'เช่น 1' },
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'สภาพชุดและอุปกรณ์...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -327,6 +345,7 @@ export const CATEGORIES = [
     sheetName: 'Fire Monitor',
     shortName: 'Fire Monitor',
     thaiName: 'ปืนฉีดน้ำดับเพลิงประจำที่',
+    reportTitle: 'Fire Monitor Inspection Report',
     screenTitle: 'Fire Monitor',
     image: './images/fire-monitor.png',
     masterEmTypes: ['Fire Monitor'],
@@ -346,7 +365,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -354,6 +374,7 @@ export const CATEGORIES = [
     sheetName: 'EM10_AED',
     shortName: 'AED',
     thaiName: 'เครื่องกระตุกหัวใจไฟฟ้า (AED)',
+    reportTitle: 'AED Inspection Report',
     screenTitle: 'EM10_AED',
     image: './images/aed.svg',
     masterEmTypes: ['EM10_AED', 'AED'],
@@ -373,7 +394,8 @@ export const CATEGORIES = [
       { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
       { key: 'Damaged_item_list', label: 'รายการชำรุด (Damaged_item_list)', type: 'select', options: DAMAGED_CHOICES, allowCustom: true },
       { key: 'Remark', label: 'หมายเหตุ (Remark)', type: 'textarea', placeholder: 'เช่น วันหมดอายุแบตเตอรี่ / แผ่นแปะ...' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },
   {
@@ -381,6 +403,7 @@ export const CATEGORIES = [
     sheetName: 'Fire Pump',
     shortName: 'Fire Pump',
     thaiName: 'เครื่องสูบน้ำดับเพลิง (FM-022-15)',
+    reportTitle: 'Fire Pump Inspection Report',
     screenTitle: 'Fire Pump Inspection Sheet',
     docCode: 'FM-022-15',
     docEffectiveDate: '27/03/68',
@@ -432,7 +455,8 @@ export const CATEGORIES = [
       { key: 'InspectorName', label: 'ผู้ตรวจสอบ (InspectorName)', type: 'select', options: ['กานต์เทพ', ...DEFAULT_INSPECTORS], required: true, allowCustom: true },
       { key: 'ApproverName', label: 'ผู้รับรองการตรวจ', type: 'text', placeholder: 'ชื่อผู้รับรองการตรวจ' },
       { key: 'ApprovedDate', label: 'วันที่รับรอง', type: 'date' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' }
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   }
 ];

@@ -22,41 +22,41 @@ var SHEET_SCHEMAS = {
   'EM02_Fire_Exit': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'Box', 'Light', 'Battery', 'Cleaning', 'Re_Charging',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'EM03_Emergency_Light_Logs': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'Box', 'Light', 'Battery', 'Cleaning', 'Re-Charging',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Manual Pull Station': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ไม่มีสิ่งกีดขวาง', 'สภาพอุปกรณ์', 'ป้ายชี้บ่ง', 'ความสะอาด',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Fire Hose': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ซีล', 'วาวล์ควบคุม', 'สายฉีด', 'หัวฉีด/ข้อต่อ', 'ประตูปิดล็อค',
     'ป้ายสัญลักษณ์', 'ป้ายวิธีใช้', 'รองเท้า',
-    'Status', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Shower Eye wash': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ไม่มีสิ่งกีดขวาง', 'สภาพอุปกรณ์', 'ป้ายชี้บ่ง', 'ความสะอาด',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Chemical Absorbance': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ชุดเก็บกู้สารเคมี', 'แว่นครอบตานิรภัย', 'ถุงมือยางป้องกันสารเคมี',
     'รองเท้าบูทป้องกันสารเคมี', 'ผ้าปิดจมูกป้องการสารเคมี', 'กระบังหน้า',
     'เทปขาวแดงกั้นเขตพื้นที่', 'ป้ายสแตนสารเคมีหกรั่วไหล',
-    'Status', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'SCBA': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'หน้ากาก', 'สายรัดศีรษะ 5 จุด', 'อุปกรณ์ลดแรงดัน', 'ชุดควบคุมแรงดันสวมเข้ากับหน้ากาก',
     'ถังคาร์บอนคอมโพสิต', 'แผ่นรองหลัง', 'สายรัดถังคาร์บอน', 'ชุดสะพายหลัง', 'เกจวัดแรงดัน',
-    'Status', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Fire Tuck': [
     'ID', 'Title', 'Location', 'InspectDate', 'InspectorName',
@@ -64,24 +64,24 @@ var SHEET_SCHEMAS = {
     'เครื่องสูบน้ำดับเพลิงและระบบท่อน้ำ', 'สายฉีดน้ำและตู้เก็บอุปกรณ์',
     'อุปกรณ์อื่นๆ', 'การทดสอบการฉีด',
     'ป้ายชี้บ่ง', 'ความสะอาด',
-    'Status', 'Remark', 'PhotoEqiupment', 'Photo02', 'Photo03', 'Photo04', 'UpdatedAt'
+    'Status', 'Remark', 'PhotoEqiupment', 'Photo02', 'Photo03', 'Photo04', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'รายการตรวจชุดดับเพลิง': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ชุดดับเพลิง', 'หมวกดับเพลิง', 'หมวกผ้าคลุม', 'ถุงมือหนัง', 'รองเท้าบูทดับเพลิง',
-    'Status', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Fire Monitor': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ตัวล็อกตำแหน่ง ล็อกตำแหน่งได้แน่นหนา', 'คันบังคับ แข็งแรง ควบคุมทิศทางง่าย',
     'โครงสร้างหลักไม่ชำรุด', 'หน้าแปลน', 'จุดหมุน/ข้อต่อ',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'EM10_AED': [
     'ID', 'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
     'ตัวเครื่องและตู้เก็บ', 'ไฟแสดงสถานะพร้อมใช้งาน', 'แบตเตอรี่',
     'แผ่นนำไฟฟ้า (Electrode Pads)', 'ชุดอุปกรณ์ปฐมพยาบาลเสริม',
-    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Damaged_item_list', 'Remark', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Fire Pump': [
     'ID', 'Title', 'PlantName', 'Location', 'InspectDate', 'GPS_location',
@@ -92,7 +92,7 @@ var SHEET_SCHEMAS = {
     'ทดสอบเครื่องยนต์ดีเซล_30นาที', 'จำนวนชั่วโมง_Diesel_pump', 'Diesel_เริ่ม_ชม', 'Diesel_หยุด_ชม',
     'การทำงาน_Jockey_pump', 'Jockey_เริ่ม_psi', 'Jockey_หยุด_psi',
     'ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน', 'สภาพถังน้ำดับเพลิง_ทุก6เดือน', 'เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี',
-    'Status', 'Remark', 'InspectorName', 'ApproverName', 'ApprovedDate', 'PhotoEqiupment', 'UpdatedAt'
+    'Status', 'Remark', 'InspectorName', 'ApproverName', 'ApprovedDate', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ]
 };
 
@@ -116,6 +116,8 @@ function setupSheets() {
       headerRange.setFontColor('#FFFFFF');
       headerRange.setFontWeight('bold');
       sheet.setFrozenRows(1);
+    } else {
+      ensureSchemaHeaders_(sheet, name);
     }
   });
 
@@ -230,6 +232,23 @@ function getHeaders_(sheet) {
   });
 }
 
+function ensureSchemaHeaders_(sheet, sheetName) {
+  var schema = SHEET_SCHEMAS[sheetName];
+  if (!schema || !schema.length) return getHeaders_(sheet);
+  var existing = getHeaders_(sheet);
+  var missing = schema.filter(function(col) { return existing.indexOf(col) < 0; });
+  if (missing.length > 0) {
+    var startCol = existing.length + 1;
+    var range = sheet.getRange(1, startCol, 1, missing.length);
+    range.setValues([missing]);
+    range.setBackground('#1E3A8A');
+    range.setFontColor('#FFFFFF');
+    range.setFontWeight('bold');
+    existing = existing.concat(missing);
+  }
+  return existing;
+}
+
 function listRows_(sheetName) {
   var sheet = getOrCreateSheet_(sheetName);
   var lastRow = sheet.getLastRow();
@@ -311,7 +330,7 @@ function saveBase64ToDrive_(sheetName, prefix, dataUrl) {
 
 function createRow_(sheetName, rawData) {
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = getHeaders_(sheet);
+  var headers = ensureSchemaHeaders_(sheet, sheetName);
   var data = processPhotos_(sheetName, rawData);
 
   // Generate next numeric ID
@@ -344,7 +363,7 @@ function createRow_(sheetName, rawData) {
 function batchCreateRows_(sheetName, rawRows) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = getHeaders_(sheet);
+  var headers = ensureSchemaHeaders_(sheet, sheetName);
 
   var nextId = 1;
   var lastRow = sheet.getLastRow();
@@ -381,7 +400,7 @@ function batchCreateRows_(sheetName, rawRows) {
 
 function updateRow_(sheetName, id, rawData) {
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = getHeaders_(sheet);
+  var headers = ensureSchemaHeaders_(sheet, sheetName);
   var lastRow = sheet.getLastRow();
   if (lastRow <= 1) throw new Error('Record not found');
 

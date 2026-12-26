@@ -264,7 +264,7 @@ function bindPlantFilterEvents(onPlantChange) {
 }
 
 /* ==================== PRINT / PDF REPORT GENERATORS ==================== */
-function openPrintableHtml(title, bodyHtml, landscape = false) {
+function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', extraScript = '') {
   const win = window.open('', '_blank');
   if (!win) {
     showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์/บันทึกเป็น PDF', 'error');
@@ -277,23 +277,38 @@ function openPrintableHtml(title, bodyHtml, landscape = false) {
   <title>${escapeHtml(title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
-    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 12mm; }
+    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${landscape ? '8mm 10mm' : '12mm'}; }
     * { box-sizing: border-box; }
     body {
       font-family: 'Sarabun', 'TH Sarabun New', sans-serif;
       color: #111827;
       font-size: 13px;
-      line-height: 1.4;
+      line-height: 1.35;
       margin: 0;
       padding: 16px;
-      background: #f8fafc;
+      background: #f1f5f9;
     }
     .print-toolbar {
-      max-width: ${landscape ? '275mm' : '195mm'};
-      margin: 0 auto 14px;
+      max-width: ${landscape ? '280mm' : '195mm'};
+      margin: 0 auto 12px;
       display: flex;
-      justify-content: flex-end;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
+      background: #ffffff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    .print-toolbar-hint {
+      font-size: 12.5px;
+      color: #475569;
+    }
+    .print-toolbar-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
     }
     .print-btn {
       background: #159862;
@@ -302,10 +317,11 @@ function openPrintableHtml(title, bodyHtml, landscape = false) {
       border-radius: 999px;
       padding: 8px 18px;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 700;
       cursor: pointer;
     }
+    .print-btn:hover { background: #107a4e; }
     .close-btn {
       background: #e2e8f0;
       color: #1e293b;
@@ -313,15 +329,15 @@ function openPrintableHtml(title, bodyHtml, landscape = false) {
       border-radius: 999px;
       padding: 8px 16px;
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
     }
     .sheet-page {
-      max-width: ${landscape ? '275mm' : '195mm'};
+      max-width: ${landscape ? '280mm' : '195mm'};
       margin: 0 auto;
       background: #ffffff;
-      padding: 18px 20px;
+      padding: ${landscape ? '14px 18px' : '18px 20px'};
       box-shadow: 0 4px 20px rgba(0,0,0,0.08);
     }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -341,22 +357,60 @@ function openPrintableHtml(title, bodyHtml, landscape = false) {
     .sign-table td { height: 34px; }
     @media print {
       body { background: #ffffff; padding: 0; }
-      .print-toolbar { display: none !important; }
+      .print-toolbar, .no-print { display: none !important; }
       .sheet-page { box-shadow: none; padding: 0; max-width: 100%; }
+      [contenteditable] { outline: none !important; background: transparent !important; }
     }
   </style>
+  ${extraHead}
 </head>
 <body>
-  <div class="print-toolbar">
-    <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
-    <button class="close-btn" onclick="window.close()">ปิดหน้าต่าง</button>
+  <div class="print-toolbar no-print">
+    <div class="print-toolbar-hint">
+      ${landscape ? '💡 รูปแบบรายงานแนวนอน (A4 Landscape) • คลิกแก้ไขชื่อ/วันที่ หรือคลิกช่อง <strong>Signature</strong> เพื่อเซ็นชื่อ/อัปโหลดลายเซ็นก่อนพิมพ์ PDF' : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF'}
+    </div>
+    <div class="print-toolbar-actions">
+      <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+      <button class="close-btn" onclick="window.close()">ปิดหน้าต่าง</button>
+    </div>
   </div>
   <div class="sheet-page">
     ${bodyHtml}
   </div>
+  ${extraScript}
 </body>
 </html>`);
   win.document.close();
+}
+
+const EN_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+const EN_MONTH_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+];
+
+function formatEnReportDate(dateStr, addDays = 0, separator = '-') {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return dateStr || '';
+  const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+  if (addDays) d.setDate(d.getDate() + addDays);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mon = EN_MONTH_SHORT[d.getMonth()] || '';
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${dd}${separator}${mon}${separator}${yy}`;
+}
+
+function getSpoonLogoSvg() {
+  return `<svg width="46" height="58" viewBox="0 0 46 58" xmlns="http://www.w3.org/2000/svg" aria-label="KSP Spoon Brand">
+    <rect x="1" y="1" width="44" height="45" fill="#e11d2e" stroke="#b91c1c" stroke-width="1"/>
+    <path d="M23 44 C15 44 10 38.5 11.5 32.5 C12.8 27.5 17.5 25 22.5 24 L37 5.5 L40.5 8 L26 26 C29.5 28.5 32 32 31.5 36.5 C31 41.2 27.5 44 23 44 Z" fill="#ffffff"/>
+    <ellipse cx="19.5" cy="34.5" rx="6.5" ry="5.2" fill="#ffffff"/>
+    <rect x="1" y="46" width="44" height="11" fill="#ffffff" stroke="#b91c1c" stroke-width="1"/>
+    <text x="23" y="54.2" text-anchor="middle" font-family="sans-serif" font-size="7.2" font-weight="700" fill="#dc2626">スプーン印</text>
+  </svg>`;
 }
 
 function formatThaiShortDate(dateStr) {
@@ -462,10 +516,24 @@ function printSingleRecordPdf(cat, record) {
       </table>
 
       ${
-        record.PhotoEqiupment
-          ? `<div style="margin-top:12px;text-align:center;">
-              <div style="font-weight:700;margin-bottom:6px;">รูปถ่ายประกอบการตรวจ</div>
-              <img src="${escapeHtml(record.PhotoEqiupment)}" style="max-width:340px;max-height:220px;border:1px solid #cbd5e1;border-radius:6px;" />
+        record.PhotoEqiupment || record.PhotoAfterRepair
+          ? `<div style="margin-top:12px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;">
+              ${
+                record.PhotoEqiupment
+                  ? `<div style="text-align:center;">
+                      <div style="font-weight:700;margin-bottom:6px;">รูปถ่ายประกอบการตรวจ</div>
+                      <img src="${escapeHtml(record.PhotoEqiupment)}" style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;" />
+                    </div>`
+                  : ''
+              }
+              ${
+                record.PhotoAfterRepair
+                  ? `<div style="text-align:center;">
+                      <div style="font-weight:700;margin-bottom:6px;color:#0b5d3b;">รูปถ่ายหลังแก้ไขเสร็จ</div>
+                      <img src="${escapeHtml(record.PhotoAfterRepair)}" style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;" />
+                    </div>`
+                  : ''
+              }
             </div>`
           : ''
       }
@@ -534,36 +602,562 @@ function printSingleRecordPdf(cat, record) {
   openPrintableHtml(`${cat.shortName} - ${record.Title || ''}`, bodyHtml, false);
 }
 
-function printCategoryListPdf(cat, rows, subtitleText) {
-  const displayCols = cat.fields
-    .filter((f) => f.key && f.type !== 'section' && f.type !== 'photo' && f.type !== 'gps')
-    .slice(0, 8);
+function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
+  const safeRows = rows || [];
+  const isUnchecked = Boolean(opts.isUnchecked);
+  const selectedMonth = opts.selectedMonth || state.selectedMonth || getTodayStr().slice(0, 7);
+  const ymParts = String(selectedMonth).split('-');
+  const yearStr = ymParts[0] || String(new Date().getFullYear());
+  const monthIdx = Math.max(0, Math.min(11, (parseInt(ymParts[1], 10) || 1) - 1));
+  const monthEn = EN_MONTH_NAMES[monthIdx] || '';
 
-  const thHtml = `<th>ลำดับ</th>` + displayCols.map((c) => `<th>${escapeHtml(c.label.replace(/\s*\([^)]*\)/g, ''))}</th>`).join('');
-  const trHtml = (rows || [])
-    .map(
-      (r, idx) => `
-      <tr>
-        <td class="center">${idx + 1}</td>
-        ${displayCols.map((c) => `<td>${escapeHtml(r[c.key] || '-')}</td>`).join('')}
-      </tr>
+  const plantShort =
+    opts.plantShort ||
+    (state.plantFilter === 'KSP' ? 'KSP' : state.plantFilter === 'KPPP' ? 'KPPP' : 'KSP / KPPP');
+
+  const firstInspectDate =
+    (safeRows.find((r) => r && r.InspectDate) || {}).InspectDate ||
+    `${selectedMonth}-28`;
+  const inspectDateDash = formatEnReportDate(firstInspectDate, 0, '-');
+  const checkedDateSpace = formatEnReportDate(firstInspectDate, 0, ' ');
+  const approvedDateSpace = formatEnReportDate(firstInspectDate, 1, ' ');
+
+  const detectedInspector =
+    (safeRows.find((r) => r && r.InspectorName) || {}).InspectorName ||
+    (cat.id === 'fire_pump' ? 'กานต์เทพ' : 'นาย อภิสิทธิ์ เลิศศิริ');
+
+  const reportTitle = cat.reportTitle || `${cat.shortName} Inspection Report`;
+
+  const SKIP_KEYS = new Set([
+    'Title', 'Location', 'GPS_location', 'InspectDate', 'InspectorName',
+    'Status', 'Damaged_item_list', 'Remark', 'PlantName', 'ApproverName', 'ApprovedDate'
+  ]);
+
+  let checkCols = [];
+  if (isUnchecked) {
+    checkCols = (cat.fields || []).filter((f) => f.key && f.key !== 'Title' && f.key !== 'Location');
+  } else {
+    checkCols = (cat.fields || []).filter(
+      (f) => f.key && f.type !== 'section' && f.type !== 'photo' && f.type !== 'gps' && !SKIP_KEYS.has(f.key)
+    );
+  }
+
+  const formatCellSymbol = (field, rawVal) => {
+    const val = String(rawVal ?? '').trim();
+    if (!val) return isUnchecked ? '-' : 'NA';
+    if (field.type === 'check' || field.type === 'passfail') {
+      if (val === 'ปกติ' || val === 'ผ่าน') return '<span class="rpt-ok">✓</span>';
+      if (val === 'ผิดปกติ' || val === 'ไม่ผ่าน') return '<span class="rpt-ng">×</span>';
+      if (val === 'ไม่มี / N/A' || val.toUpperCase() === 'N/A' || val === '-') return '<span class="rpt-na">NA</span>';
+    }
+    return escapeHtml(val);
+  };
+
+  const formatRemarkCell = (r) => {
+    const parts = [];
+    const dmg = String(r.Damaged_item_list || '').trim();
+    const rmk = String(r.Remark || '').trim();
+    if (dmg && dmg !== 'ไม่มี' && !rmk.includes(dmg)) parts.push(dmg);
+    if (rmk) parts.push(rmk);
+    return escapeHtml(parts.join(' / '));
+  };
+
+  const compactClass = checkCols.length >= 9 ? 'rpt-table-xs' : checkCols.length >= 6 ? 'rpt-table-sm' : '';
+
+  const thHtml = isUnchecked
+    ? `
+      <th style="width:42px;">ลำดับ</th>
+      <th style="width:120px;">รหัส</th>
+      <th>ตำแหน่งที่ตั้ง</th>
+      ${checkCols.map((c) => `<th>${escapeHtml(c.label.replace(/\s*\([^)]*\)/g, ''))}</th>`).join('')}
     `
-    )
+    : `
+      <th style="width:38px;">ลำดับ</th>
+      <th style="width:110px;">รหัส</th>
+      <th style="min-width:165px;">ตำแหน่งที่ตั้ง</th>
+      ${checkCols.map((c) => `<th>${escapeHtml(c.label.replace(/^\d+(\.\d+)?\.\s*/, '').replace(/\s*\([^)]*\)/g, ''))}</th>`).join('')}
+      <th style="min-width:95px;">หมายเหตุ</th>
+    `;
+
+  const totalCols = isUnchecked ? 3 + checkCols.length : 4 + checkCols.length;
+  const trHtml = safeRows
+    .map((r, idx) => {
+      if (isUnchecked) {
+        return `
+          <tr>
+            <td class="center">${idx + 1}</td>
+            <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
+            <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
+            ${checkCols.map((c) => `<td class="center">${escapeHtml(r[c.key] || '-')}</td>`).join('')}
+          </tr>
+        `;
+      }
+      return `
+        <tr>
+          <td class="center">${idx + 1}</td>
+          <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
+          <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
+          ${checkCols.map((c) => `<td class="center">${formatCellSymbol(c, r[c.key])}</td>`).join('')}
+          <td class="rpt-remark">${formatRemarkCell(r)}</td>
+        </tr>
+      `;
+    })
     .join('');
 
+  const extraHead = `
+    <style>
+      .rpt-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin-bottom: 6px;
+      }
+      .rpt-logo { flex-shrink: 0; }
+      .rpt-head-main { flex: 1; }
+      .rpt-title-row {
+        text-align: center;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: 0.2px;
+        margin: 2px 0 8px;
+        color: #000;
+      }
+      .rpt-meta-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 24px;
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      .rpt-meta-item {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        flex: 1;
+      }
+      .rpt-meta-item.right { justify-content: flex-end; }
+      .rpt-meta-label { font-weight: 700; color: #000; white-space: nowrap; }
+      .rpt-meta-val {
+        color: #1d6fa5;
+        font-weight: 600;
+        border-bottom: 1px solid #000;
+        min-width: 115px;
+        padding: 0 6px 1px;
+        display: inline-block;
+      }
+      .rpt-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 4px;
+        font-size: 11.5px;
+      }
+      .rpt-table-sm { font-size: 10.5px; }
+      .rpt-table-xs { font-size: 9.2px; }
+      .rpt-table th, .rpt-table td {
+        border: 1px solid #000;
+        padding: 3px 5px;
+        line-height: 1.25;
+      }
+      .rpt-table thead { display: table-header-group; }
+      .rpt-table th {
+        background: #ffffff;
+        color: #000;
+        font-weight: 700;
+        text-align: center;
+        border-top: 1.8px solid #000;
+        border-bottom: 1.5px solid #000;
+      }
+      .rpt-table tbody tr { page-break-inside: avoid; }
+      .rpt-code { white-space: nowrap; font-weight: 600; }
+      .rpt-loc { text-align: left; }
+      .rpt-remark { text-align: left; color: #b91c1c; font-weight: 600; }
+      .rpt-ok { font-size: 13px; font-weight: 700; color: #111827; }
+      .rpt-ng { font-size: 13px; font-weight: 700; color: #dc2626; }
+      .rpt-na { font-size: 10.5px; color: #334155; }
+
+      .rpt-rec {
+        margin-top: 8px;
+        font-size: 12px;
+        page-break-inside: avoid;
+      }
+      .rpt-rec-label { font-weight: 700; color: #000; }
+      .rpt-rec-line {
+        border-bottom: 1px solid #000;
+        min-height: 18px;
+        padding: 2px 4px;
+        margin-top: 2px;
+      }
+
+      .rpt-sig-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 14px;
+        border: 1.5px solid #000;
+        page-break-inside: avoid;
+        font-size: 12px;
+      }
+      .rpt-sig-table th {
+        background: #ffffff;
+        border: 1.5px solid #000;
+        padding: 4px 8px;
+        font-weight: 700;
+        font-size: 12.5px;
+        text-align: center;
+        width: 33.33%;
+      }
+      .rpt-sig-table td {
+        border: 1.5px solid #000;
+        padding: 6px 10px 8px;
+        vertical-align: top;
+      }
+      .sig-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        margin-bottom: 5px;
+      }
+      .sig-row:last-child { margin-bottom: 0; }
+      .sig-lbl {
+        font-style: italic;
+        font-weight: 700;
+        min-width: 78px;
+        text-align: right;
+        white-space: nowrap;
+        color: #111827;
+      }
+      .sig-field {
+        flex: 1;
+        border-bottom: 1px solid #000;
+        text-align: center;
+        min-height: 20px;
+        padding: 0 4px 1px;
+        color: #111827;
+      }
+      .sig-pad-slot {
+        flex: 1;
+        border-bottom: 1px solid #000;
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        position: relative;
+        transition: background 0.15s;
+      }
+      .sig-pad-slot:hover { background: #ecfdf5; }
+      .sig-pad-slot img {
+        max-height: 34px;
+        max-width: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .sig-placeholder {
+        font-size: 10.5px;
+        color: #94a3b8;
+        font-style: italic;
+      }
+
+      /* Signature Modal */
+      .sig-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+      }
+      .sig-modal-backdrop.open { display: flex; }
+      .sig-modal {
+        background: #fff;
+        border-radius: 14px;
+        width: 440px;
+        max-width: 94vw;
+        padding: 16px 18px;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+      }
+      .sig-modal h3 { margin: 0 0 8px; font-size: 16px; }
+      .sig-canvas {
+        width: 100%;
+        height: 160px;
+        border: 1.5px dashed #94a3b8;
+        border-radius: 10px;
+        background: #ffffff;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .sig-modal-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .sig-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #0f172a;
+        border-radius: 999px;
+        padding: 6px 13px;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .sig-btn.primary {
+        background: #159862;
+        border-color: #159862;
+        color: #fff;
+      }
+      @media print {
+        .sig-placeholder { display: none !important; }
+        .sig-pad-slot:hover { background: transparent !important; }
+        .sig-modal-backdrop { display: none !important; }
+      }
+    </style>
+  `;
+
   const bodyHtml = `
-    <div class="doc-header">
-      <div class="doc-title">
-        <h1>รายงานสรุปการตรวจสอบ — ${escapeHtml(cat.shortName)} (${escapeHtml(cat.thaiName)})</h1>
-        <h2>${escapeHtml(subtitleText)} • จำนวนทั้งหมด ${(rows || []).length.toLocaleString()} รายการ</h2>
+    <div class="rpt-top">
+      <div class="rpt-logo">${getSpoonLogoSvg()}</div>
+      <div class="rpt-head-main">
+        <div class="rpt-title-row">${escapeHtml(reportTitle)} &nbsp;&nbsp; ${escapeHtml(yearStr)}</div>
+        <div class="rpt-meta-row">
+          <div class="rpt-meta-item">
+            <span class="rpt-meta-label">Location:</span>
+            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(plantShort)}</span>
+          </div>
+          <div class="rpt-meta-item" style="justify-content:center;">
+            <span class="rpt-meta-label">Monthly:</span>
+            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(monthEn)}</span>
+          </div>
+          <div class="rpt-meta-item right">
+            <span class="rpt-meta-label">Inspect Date:</span>
+            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(inspectDateDash)}</span>
+          </div>
+        </div>
       </div>
     </div>
-    <table>
+
+    <table class="rpt-table ${compactClass}">
       <thead><tr>${thHtml}</tr></thead>
-      <tbody>${trHtml || '<tr><td colspan="9" class="center">ไม่มีข้อมูล</td></tr>'}</tbody>
+      <tbody>${trHtml || `<tr><td colspan="${totalCols}" class="center">ไม่มีข้อมูล</td></tr>`}</tbody>
     </table>
+
+    <div class="rpt-rec">
+      <div class="rpt-rec-label">Recommendations:</div>
+      <div class="rpt-rec-line" contenteditable="true"></div>
+    </div>
+
+    <table class="rpt-sig-table">
+      <thead>
+        <tr>
+          <th>Inspection</th>
+          <th>Verify</th>
+          <th>Approval</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <div class="sig-row">
+              <span class="sig-lbl">Checked by:</span>
+              <span class="sig-field" contenteditable="true" data-signer-name="inspection">${escapeHtml(detectedInspector)}</span>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Signature:</span>
+              <div class="sig-pad-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
+                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
+              </div>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Date:</span>
+              <span class="sig-field" contenteditable="true">${escapeHtml(checkedDateSpace)}</span>
+            </div>
+          </td>
+          <td>
+            <div class="sig-row">
+              <span class="sig-lbl">Verified by:</span>
+              <span class="sig-field" contenteditable="true" data-signer-name="verify">นาย อิทธิวัฒน์ สามแท่น</span>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Signature:</span>
+              <div class="sig-pad-slot" data-sig-slot="verify" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
+                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
+              </div>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Date:</span>
+              <span class="sig-field" contenteditable="true">${escapeHtml(checkedDateSpace)}</span>
+            </div>
+          </td>
+          <td>
+            <div class="sig-row">
+              <span class="sig-lbl">Approved by:</span>
+              <span class="sig-field" contenteditable="true" data-signer-name="approval">นาย มิตรภาพ มีคุณ</span>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Signature:</span>
+              <div class="sig-pad-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
+                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
+              </div>
+            </div>
+            <div class="sig-row">
+              <span class="sig-lbl">Date:</span>
+              <span class="sig-field" contenteditable="true">${escapeHtml(approvedDateSpace)}</span>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sig-modal-backdrop no-print" id="sig-modal-backdrop">
+      <div class="sig-modal">
+        <h3 id="sig-modal-title">✍️ ใส่ลายเซ็น</h3>
+        <canvas class="sig-canvas" id="sig-canvas" width="400" height="160"></canvas>
+        <div class="sig-modal-actions">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="sig-btn" id="sig-clear-btn">ล้าง</button>
+            <label class="sig-btn" style="margin:0;">
+              📁 อัปโหลดรูป
+              <input type="file" id="sig-file-input" accept="image/*" style="display:none;" />
+            </label>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="sig-btn" id="sig-remove-btn">ลบลายเซ็น</button>
+            <button type="button" class="sig-btn" id="sig-cancel-btn">ยกเลิก</button>
+            <button type="button" class="sig-btn primary" id="sig-save-btn">บันทึกลายเซ็น</button>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
-  openPrintableHtml(`รายงาน ${cat.shortName} - ${subtitleText}`, bodyHtml, true);
+
+  const extraScript = `
+    <script>
+      (function () {
+        var SIG_PREFIX = 'em_equip_report_sig_v1_';
+        var NAME_PREFIX = 'em_equip_report_signer_v1_';
+        var LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
+        var activeRole = null;
+        var backdrop = document.getElementById('sig-modal-backdrop');
+        var titleEl = document.getElementById('sig-modal-title');
+        var canvas = document.getElementById('sig-canvas');
+        var ctx = canvas.getContext('2d');
+        var drawing = false;
+        var hasDrawn = false;
+
+        function renderSlot(role) {
+          var slot = document.querySelector('[data-sig-slot="' + role + '"]');
+          if (!slot) return;
+          var saved = '';
+          try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+          if (saved) {
+            slot.innerHTML = '<img src="' + saved + '" alt="Signature" />';
+          } else {
+            slot.innerHTML = '<span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>';
+          }
+        }
+
+        ['inspection', 'verify', 'approval'].forEach(function (role) {
+          renderSlot(role);
+          var nameEl = document.querySelector('[data-signer-name="' + role + '"]');
+          if (nameEl) {
+            try {
+              var savedName = localStorage.getItem(NAME_PREFIX + role);
+              if (savedName && role !== 'inspection') nameEl.textContent = savedName;
+            } catch (e) {}
+            nameEl.addEventListener('blur', function () {
+              try { localStorage.setItem(NAME_PREFIX + role, nameEl.textContent.trim()); } catch (e) {}
+            });
+          }
+          var slot = document.querySelector('[data-sig-slot="' + role + '"]');
+          if (slot) {
+            slot.addEventListener('click', function () {
+              activeRole = role;
+              titleEl.textContent = '✍️ ใส่ลายเซ็น — ' + (LABELS[role] || role);
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              hasDrawn = false;
+              backdrop.classList.add('open');
+            });
+          }
+        });
+
+        function getPos(e) {
+          var r = canvas.getBoundingClientRect();
+          var cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+          var cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+          return { x: cx * (canvas.width / r.width), y: cy * (canvas.height / r.height) };
+        }
+        function startDraw(e) {
+          drawing = true;
+          hasDrawn = true;
+          var p = getPos(e);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#1e3a8a';
+          if (e.cancelable) e.preventDefault();
+        }
+        function moveDraw(e) {
+          if (!drawing) return;
+          var p = getPos(e);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          if (e.cancelable) e.preventDefault();
+        }
+        function endDraw() { drawing = false; }
+
+        canvas.addEventListener('mousedown', startDraw);
+        canvas.addEventListener('mousemove', moveDraw);
+        window.addEventListener('mouseup', endDraw);
+        canvas.addEventListener('touchstart', startDraw, { passive: false });
+        canvas.addEventListener('touchmove', moveDraw, { passive: false });
+        window.addEventListener('touchend', endDraw);
+
+        document.getElementById('sig-clear-btn').addEventListener('click', function () {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          hasDrawn = false;
+        });
+        document.getElementById('sig-cancel-btn').addEventListener('click', function () {
+          backdrop.classList.remove('open');
+        });
+        document.getElementById('sig-remove-btn').addEventListener('click', function () {
+          if (!activeRole) return;
+          try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
+          renderSlot(activeRole);
+          backdrop.classList.remove('open');
+        });
+        document.getElementById('sig-save-btn').addEventListener('click', function () {
+          if (!activeRole) return;
+          if (hasDrawn) {
+            var dataUrl = canvas.toDataURL('image/png');
+            try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
+            renderSlot(activeRole);
+          }
+          backdrop.classList.remove('open');
+        });
+        document.getElementById('sig-file-input').addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file || !activeRole) return;
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
+            renderSlot(activeRole);
+            backdrop.classList.remove('open');
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        });
+      })();
+    </script>
+  `;
+
+  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, extraScript);
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
@@ -1840,9 +2434,11 @@ function renderBrowseView(cat, isLoading) {
   });
 
   document.getElementById('btn-export-pdf').addEventListener('click', () => {
+    const plantShort = state.plantFilter === 'KSP' ? 'KSP' : state.plantFilter === 'KPPP' ? 'KPPP' : 'KSP / KPPP';
     if (state.browseTab === 'unchecked') {
       const fakeCat = {
         ...cat,
+        reportTitle: `${cat.shortName} Unchecked Equipment List`,
         fields: [
           { key: 'Title', label: 'รหัสอุปกรณ์' },
           { key: 'Plant', label: 'โรงงาน' },
@@ -1851,14 +2447,24 @@ function renderBrowseView(cat, isLoading) {
           { key: 'Status', label: 'สถานะ' }
         ]
       };
-      printCategoryListPdf(fakeCat, st.uncheckedItems, `รายการที่ยังไม่ตรวจ • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`);
+      printCategoryListPdf(
+        fakeCat,
+        st.uncheckedItems,
+        `รายการที่ยังไม่ตรวจ • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`,
+        { plantShort, selectedMonth: state.selectedMonth, isUnchecked: true }
+      );
     } else {
       const rows = state.browseTab === 'checked' ? st.checkedItems.map((c) => c.record || c) : filteredHistoryRecords;
       if (cat.id === 'fire_pump' && rows.length === 1) {
         printSingleRecordPdf(cat, rows[0]);
       } else {
         const lbl = state.browseTab === 'checked' ? 'รายการที่ตรวจแล้ว' : 'ประวัติการตรวจทั้งหมด';
-        printCategoryListPdf(cat, rows, `${lbl} • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`);
+        printCategoryListPdf(
+          cat,
+          rows,
+          `${lbl} • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`,
+          { plantShort, selectedMonth: state.selectedMonth, isUnchecked: false }
+        );
       }
     }
   });
@@ -2458,23 +3064,27 @@ async function renderFormScreen(catId, mode, recordId = null) {
     const box = appEl.querySelector(`[data-photo-box="${CSS.escape(fieldKey)}"]`);
     if (!box) return;
     const val = formValues[fieldKey] || '';
+    const isAfterRepair = fieldKey === 'PhotoAfterRepair';
     box.innerHTML = `
       ${
         val
           ? `<img class="photo-preview-img" src="${escapeHtml(val)}" alt="ตัวอย่างรูป" />`
-          : `<div style="color:var(--text-muted);font-size:0.84rem;">ยังไม่ได้แนบรูปภาพ</div>`
+          : `<div style="color:var(--text-muted);font-size:0.84rem;">${isAfterRepair ? 'ยังไม่ได้แนบรูปหลังแก้ไขเสร็จ' : 'ยังไม่ได้แนบรูปภาพ'}</div>`
       }
       <div class="photo-actions">
         <label class="btn btn-emerald btn-sm" style="margin:0;">
-          📷 ${val ? 'เปลี่ยนรูปภาพ' : 'ถ่ายรูป / เลือกรูป'}
+          📷 ${val ? 'ถ่ายรูปใหม่' : 'ถ่ายรูป'}
           <input type="file" accept="image/*" capture="environment" data-photo-input="${escapeHtml(fieldKey)}" style="display:none;" />
+        </label>
+        <label class="btn btn-mint btn-sm" style="margin:0;">
+          🖼️ เลือกรูป
+          <input type="file" accept="image/*" data-photo-gallery="${escapeHtml(fieldKey)}" style="display:none;" />
         </label>
         ${val ? `<button type="button" class="btn btn-outline btn-sm" data-photo-clear="${escapeHtml(fieldKey)}">ลบรูป</button>` : ''}
       </div>
     `;
 
-    const input = box.querySelector('[data-photo-input]');
-    input.addEventListener('change', async (e) => {
+    const handlePhotoChange = async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
@@ -2486,7 +3096,12 @@ async function renderFormScreen(catId, mode, recordId = null) {
       } catch (err) {
         showToast(err.message, 'error');
       }
-    });
+    };
+
+    const input = box.querySelector('[data-photo-input]');
+    if (input) input.addEventListener('change', handlePhotoChange);
+    const galleryInput = box.querySelector('[data-photo-gallery]');
+    if (galleryInput) galleryInput.addEventListener('change', handlePhotoChange);
 
     const clearBtn = box.querySelector('[data-photo-clear]');
     if (clearBtn) {
