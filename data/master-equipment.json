@@ -2077,7 +2077,7 @@
         "EmType":  "EM03_Emergency_Light",
         "Location":  "CoolingTower",
         "Status":  "ปกติ",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-261",
@@ -2085,7 +2085,7 @@
         "EmType":  "EM03_Emergency_Light",
         "Location":  "CoolingTower",
         "Status":  "ปกติ",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-262",
@@ -8581,7 +8581,7 @@
         "EmType":  "EM05_Fire_Hose",
         "Location":  "หน้า อาคาร Water Treatment",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1074",
@@ -8589,7 +8589,7 @@
         "EmType":  "EM05_Fire_Hose",
         "Location":  "ข้างอาคาร TG ตรงข้ามเตา3",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1075",
@@ -8685,7 +8685,7 @@
         "EmType":  "EM05_Fire_Hose",
         "Location":  "ติดบันไดทางขึ้นเตา80ตัน_ผลิตไอน้ำ2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1087",
@@ -8693,7 +8693,7 @@
         "EmType":  "EM05_Fire_Hose",
         "Location":  "ข้างบ่อขี้เถ้าหลังเตา ผลิตไอน้ำ 2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1088",
@@ -10749,7 +10749,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "หน้าหม้อแปลง_ไฟฟ้าผลิต2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1345",
@@ -10757,7 +10757,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "ชั้น1_ใต้เตา80ตัน_ผลิตไอน้ำ 2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1346",
@@ -10765,7 +10765,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "ชั้น1_ใต้เตา160ตัน _ผลิตไอน้ำ2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1347",
@@ -10773,7 +10773,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "หน้าเตา80ตัน_ชั้น2-ผลิตไอน้ำ_2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1348",
@@ -10781,7 +10781,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "หน้าเตา160ตัน_ชั้น2-ผลิตไอน้ำ_2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1349",
@@ -10789,7 +10789,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "ชั้น2_ไฟฟ้าผลิต2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1350",
@@ -10797,7 +10797,7 @@
         "EmType":  "EM01_Fire_Alarm",
         "Location":  "ชั้น2_ไฟฟ้าผลิต2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KPPP"
+        "Plant":  "KSP"
     },
     {
         "ID":  "SP-1351",

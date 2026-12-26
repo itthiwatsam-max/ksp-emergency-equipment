@@ -149,7 +149,7 @@ export function clearDataCache(sheetName = null) {
 export async function loadBundledMasterList() {
   if (bundledMasterCache) return bundledMasterCache;
   try {
-    const res = await fetch('./data/master-equipment.json?v=20261226b', { cache: 'no-cache' });
+    const res = await fetch('./data/master-equipment.json?v=20261226c', { cache: 'no-cache' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json)) {
