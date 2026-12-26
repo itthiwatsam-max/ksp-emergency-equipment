@@ -46,20 +46,31 @@ html, body {
   background: var(--bg-canvas);
   color: var(--text-main);
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+html {
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* ==================== APP SHELL + LEFT SIDEBAR LAYOUT ==================== */
 .app-shell {
   min-height: 100vh;
   width: 100%;
+  max-width: 100%;
   display: flex;
   background: var(--bg-canvas);
   position: relative;
+  overflow-x: clip;
 }
 
 .layout-root {
   display: flex;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 100vh;
 }
 
@@ -457,6 +468,7 @@ html, body {
   flex: 1;
   width: 100%;
   max-width: 1120px;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 22px 36px;
   display: flex;
@@ -1925,12 +1937,14 @@ html, body {
 
 .view-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   background: var(--bg-soft);
   padding: 5px;
   border-radius: 14px;
   border: 1px solid var(--border);
+  width: 100%;
+  max-width: 100%;
 }
 
 .view-tab-btn {
@@ -1948,6 +1962,7 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 5px;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -2217,17 +2232,118 @@ html, body {
 }
 
 @media (max-width: 640px) {
+  .main-workspace {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
   .topbar {
+    padding: 9px 10px;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .topbar-left {
+    min-width: 0;
+    flex: 1;
+    gap: 8px;
+  }
+
+  .topbar-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .topbar-title {
+    font-size: 0.98rem;
+  }
+
+  .topbar-subtitle {
+    font-size: 0.68rem;
+  }
+
+  .topbar-actions {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .topbar-actions .btn {
+    padding: 7px 10px;
+    font-size: 0.74rem;
+  }
+
+  .view-tabs {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .view-tab-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 4px;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .tab-badge {
+    font-size: 0.68rem;
+    padding: 1px 7px;
+  }
+
+  .month-bar-card {
     padding: 10px 12px;
     gap: 8px;
   }
 
-  .topbar-title {
-    font-size: 1.04rem;
+  .month-nav-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
   }
 
-  .topbar-subtitle {
-    font-size: 0.7rem;
+  .month-input-wrap {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    justify-content: center;
+  }
+
+  .month-input-wrap input[type="month"] {
+    width: 100%;
+    min-width: 0;
+    font-size: 0.8rem;
+  }
+
+  .monthly-progress-card {
+    padding: 14px 13px;
+    border-radius: 18px;
+    gap: 10px;
+  }
+
+  .monthly-stats-pills {
+    gap: 6px;
+  }
+
+  .mp-pill {
+    font-size: 0.73rem;
+    padding: 4px 9px;
+    white-space: normal;
+  }
+
+  .soft-card,
+  .toolbar-card,
+  .record-card,
+  .search-box,
+  .filter-row {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .filter-row {
+    gap: 8px;
   }
 
   /* Hide duplicate Scan QR pill in Dashboard topbar on phone (available in Bottom Nav) */

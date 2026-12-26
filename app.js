@@ -264,123 +264,226 @@ function bindPlantFilterEvents(onPlantChange) {
 }
 
 /* ==================== PRINT / PDF REPORT GENERATORS ==================== */
-function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', extraScript = '', isPaginated = false) {
-  const win = window.open('', '_blank');
-  if (!win) {
-    showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์/บันทึกเป็น PDF', 'error');
-    return;
-  }
-  win.document.write(`<!DOCTYPE html>
-<html lang="th">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(title)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
-  <style>
+function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', onMountFn = null, isPaginated = false) {
+  // Remove any previously open preview overlay
+  const prevOverlay = document.getElementById('pdf-print-overlay');
+  if (prevOverlay) prevOverlay.remove();
+  const prevStyle = document.getElementById('pdf-print-dynamic-style');
+  if (prevStyle) prevStyle.remove();
+
+  const origTitle = document.title;
+  const origScrollY = window.scrollY || 0;
+  const appRoot = document.getElementById('app');
+
+  // Inject print + overlay styles directly into the current page (works 100% on iPhone, iPad, LINE WebView, and PC!)
+  const styleEl = document.createElement('style');
+  styleEl.id = 'pdf-print-dynamic-style';
+  const strippedExtraCss = String(extraHead || '')
+    .replace(/<style[^>]*>/gi, '')
+    .replace(/<\/style>/gi, '');
+
+  styleEl.textContent = `
     @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${landscape ? '7mm 9mm' : '12mm'}; }
-    * { box-sizing: border-box; }
-    body {
+    #pdf-print-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: #e2e8f0;
+      display: flex;
+      flex-direction: column;
       font-family: 'Sarabun', 'TH Sarabun New', sans-serif;
       color: #111827;
       font-size: 13px;
       line-height: 1.35;
-      margin: 0;
-      padding: 16px;
-      background: #e2e8f0;
     }
-    .print-toolbar {
-      max-width: ${landscape ? '280mm' : '195mm'};
-      margin: 0 auto 14px;
+    #pdf-print-overlay * { box-sizing: border-box; }
+    .pdf-print-toolbar {
+      flex-shrink: 0;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1;
+      padding: 10px 14px;
+      padding-top: calc(10px + env(safe-area-inset-top, 0px));
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      background: #ffffff;
-      padding: 10px 14px;
-      border-radius: 12px;
       box-shadow: 0 2px 10px rgba(0,0,0,0.08);
     }
-    .print-toolbar-hint {
-      font-size: 12.5px;
+    .pdf-print-toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .pdf-print-toolbar-hint {
+      font-size: 12px;
       color: #475569;
     }
-    .print-toolbar-actions {
+    .pdf-print-toolbar-actions {
       display: flex;
       gap: 8px;
       align-items: center;
+      flex-wrap: wrap;
     }
-    .print-btn {
+    .pdf-print-btn {
       background: #159862;
       color: #fff;
-      border: none;
-      border-radius: 999px;
-      padding: 8px 18px;
-      font-family: inherit;
-      font-size: 13.5px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .print-btn:hover { background: #107a4e; }
-    .close-btn {
-      background: #e2e8f0;
-      color: #1e293b;
       border: none;
       border-radius: 999px;
       padding: 8px 16px;
       font-family: inherit;
       font-size: 13.5px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
     }
-    .sheet-page {
-      max-width: ${landscape ? '280mm' : '195mm'};
+    .pdf-print-btn:hover { background: #107a4e; }
+    .pdf-close-btn {
+      background: #e2e8f0;
+      color: #1e293b;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pdf-print-scroll {
+      flex: 1;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    .pdf-sheet-page {
+      width: ${isPaginated ? 'fit-content' : landscape ? '280mm' : '195mm'};
+      min-width: ${isPaginated ? '279mm' : 'auto'};
+      max-width: ${isPaginated ? 'none' : landscape ? '280mm' : '100%'};
       margin: 0 auto;
       background: ${isPaginated ? 'transparent' : '#ffffff'};
       padding: ${isPaginated ? '0' : landscape ? '14px 18px' : '18px 20px'};
       box-shadow: ${isPaginated ? 'none' : '0 4px 20px rgba(0,0,0,0.08)'};
     }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { border: 1px solid #1f2937; padding: 5px 7px; vertical-align: middle; }
-    th { background: #f1f5f9; font-weight: 700; text-align: center; }
-    .sec-row td { background: #e8f5ee; font-weight: 700; }
-    .center { text-align: center; }
-    .check-mark { font-size: 15px; font-weight: 700; color: #0b5d3b; }
-    .fail-mark { font-size: 15px; font-weight: 700; color: #dc2626; }
-    .doc-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
-    .doc-title { text-align: center; flex: 1; }
-    .doc-title h1 { margin: 0; font-size: 19px; }
-    .doc-title h2 { margin: 2px 0 0; font-size: 15px; font-weight: 600; color: #374151; }
-    .doc-meta { font-size: 12px; min-width: 175px; text-align: left; }
-    .remark-box { border: 1px solid #1f2937; min-height: 54px; padding: 8px 10px; margin-top: 10px; }
-    .sign-table { margin-top: 12px; }
-    .sign-table td { height: 34px; }
+    #pdf-print-overlay table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    #pdf-print-overlay th, #pdf-print-overlay td { border: 1px solid #1f2937; padding: 5px 7px; vertical-align: middle; }
+    #pdf-print-overlay th { background: #f1f5f9; font-weight: 700; text-align: center; }
+    #pdf-print-overlay .sec-row td { background: #e8f5ee; font-weight: 700; }
+    #pdf-print-overlay .center { text-align: center; }
+    #pdf-print-overlay .check-mark { font-size: 15px; font-weight: 700; color: #0b5d3b; }
+    #pdf-print-overlay .fail-mark { font-size: 15px; font-weight: 700; color: #dc2626; }
+    #pdf-print-overlay .doc-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+    #pdf-print-overlay .doc-title { text-align: center; flex: 1; }
+    #pdf-print-overlay .doc-title h1 { margin: 0; font-size: 19px; }
+    #pdf-print-overlay .doc-title h2 { margin: 2px 0 0; font-size: 15px; font-weight: 600; color: #374151; }
+    #pdf-print-overlay .doc-meta { font-size: 12px; min-width: 175px; text-align: left; }
+    #pdf-print-overlay .remark-box { border: 1px solid #1f2937; min-height: 54px; padding: 8px 10px; margin-top: 10px; }
+    #pdf-print-overlay .sign-table { margin-top: 12px; }
+    #pdf-print-overlay .sign-table td { height: 34px; }
+    ${strippedExtraCss}
     @media print {
-      body { background: #ffffff; padding: 0; }
-      .print-toolbar, .no-print { display: none !important; }
-      .sheet-page { box-shadow: none; padding: 0; max-width: 100%; }
-      [contenteditable] { outline: none !important; background: transparent !important; }
+      html, body {
+        background: #ffffff !important;
+        overflow: visible !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      body > *:not(#pdf-print-overlay) {
+        display: none !important;
+      }
+      #pdf-print-overlay {
+        position: static !important;
+        inset: auto !important;
+        display: block !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+        height: auto !important;
+      }
+      .pdf-print-toolbar, .no-print {
+        display: none !important;
+      }
+      .pdf-print-scroll {
+        overflow: visible !important;
+        padding: 0 !important;
+        height: auto !important;
+      }
+      .pdf-sheet-page {
+        box-shadow: none !important;
+        padding: 0 !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+      }
+      [contenteditable] {
+        outline: none !important;
+        background: transparent !important;
+      }
     }
-  </style>
-  ${extraHead}
-</head>
-<body>
-  <div class="print-toolbar no-print">
-    <div class="print-toolbar-hint">
-      ${landscape ? '💡 รายงานแนวนอน (A4 Landscape) • เซ็นชื่อหรือแก้ไขชื่อ/วันที่ <strong>แค่หน้าแรก</strong> ระบบจะคัดลอกไปทุกหน้าให้อัตโนมัติ' : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF'}
+  `;
+  document.head.appendChild(styleEl);
+
+  const isMobileOrLine = /iPhone|iPad|iPod|Android|Line\//i.test(navigator.userAgent || '');
+  const hintText = landscape
+    ? isMobileOrLine
+      ? '💡 เลื่อนดูรายงานแนวนอน • แตะช่อง <strong>Signature</strong> หน้าแรกเพื่อเซ็นชื่อทุกหน้า • กดปุ่มพิมพ์ หรือกดไอคอนแชร์ (↑) → พิมพ์/บันทึก PDF'
+      : '💡 รายงานแนวนอน (A4 Landscape) • เซ็นชื่อหรือแก้ไขชื่อ/วันที่ <strong>แค่หน้าแรก</strong> ระบบจะคัดลอกไปทุกหน้าให้อัตโนมัติ'
+    : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'pdf-print-overlay';
+  overlay.innerHTML = `
+    <div class="pdf-print-toolbar no-print">
+      <div class="pdf-print-toolbar-left">
+        <button type="button" class="pdf-close-btn" id="pdf-overlay-close">← กลับ</button>
+        <div class="pdf-print-toolbar-hint">${hintText}</div>
+      </div>
+      <div class="pdf-print-toolbar-actions">
+        <button type="button" class="pdf-print-btn" id="pdf-overlay-print">🖨️ พิมพ์ / บันทึก PDF</button>
+      </div>
     </div>
-    <div class="print-toolbar-actions">
-      <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
-      <button class="close-btn" onclick="window.close()">ปิดหน้าต่าง</button>
+    <div class="pdf-print-scroll">
+      <div class="pdf-sheet-page">
+        ${bodyHtml}
+      </div>
     </div>
-  </div>
-  <div class="sheet-page">
-    ${bodyHtml}
-  </div>
-  ${extraScript}
-</body>
-</html>`);
-  win.document.close();
+  `;
+
+  document.body.appendChild(overlay);
+  document.title = title;
+  if (appRoot) appRoot.style.display = 'none';
+
+  const closeOverlay = () => {
+    overlay.remove();
+    styleEl.remove();
+    document.title = origTitle;
+    if (appRoot) appRoot.style.display = '';
+    window.scrollTo(0, origScrollY);
+    window.removeEventListener('keydown', onKeyDown);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      const sigModal = overlay.querySelector('#sig-modal-backdrop');
+      if (sigModal && sigModal.classList.contains('open')) {
+        sigModal.classList.remove('open');
+      } else {
+        closeOverlay();
+      }
+    }
+  };
+  window.addEventListener('keydown', onKeyDown);
+
+  overlay.querySelector('#pdf-overlay-close').addEventListener('click', closeOverlay);
+  overlay.querySelector('#pdf-overlay-print').addEventListener('click', () => {
+    window.print();
+  });
+
+  if (typeof onMountFn === 'function') {
+    onMountFn(overlay);
+  }
 }
 
 const EN_MONTH_NAMES = [
@@ -1140,145 +1243,143 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     </div>
   `;
 
-  const extraScript = `
-    <script>
-      (function () {
-        var SIG_PREFIX = 'em_equip_report_sig_v1_';
-        var NAME_PREFIX = 'em_equip_report_signer_v1_';
-        var LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
-        var activeRole = null;
-        var backdrop = document.getElementById('sig-modal-backdrop');
-        var titleEl = document.getElementById('sig-modal-title');
-        var canvas = document.getElementById('sig-canvas');
-        var ctx = canvas.getContext('2d');
-        var drawing = false;
-        var hasDrawn = false;
+  const onMountReport = (overlay) => {
+    const SIG_PREFIX = 'em_equip_report_sig_v1_';
+    const NAME_PREFIX = 'em_equip_report_signer_v1_';
+    const LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
+    let activeRole = null;
+    const backdrop = overlay.querySelector('#sig-modal-backdrop');
+    const titleEl = overlay.querySelector('#sig-modal-title');
+    const canvas = overlay.querySelector('#sig-canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let hasDrawn = false;
 
-        function renderAllSlots(role) {
-          var slots = document.querySelectorAll('[data-sig-slot="' + role + '"]');
-          var saved = '';
-          try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
-          slots.forEach(function (slot, idx) {
-            if (saved) {
-              slot.innerHTML = '<img src="' + saved + '" alt="Signature" />';
-            } else {
-              slot.innerHTML = '<span class="sig-placeholder">' + (idx === 0 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ') + '</span>';
-            }
-          });
+    const renderAllSlots = (role) => {
+      const slots = overlay.querySelectorAll(`[data-sig-slot="${role}"]`);
+      let saved = '';
+      try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+      slots.forEach((slot, idx) => {
+        if (saved) {
+          slot.innerHTML = `<img src="${saved}" alt="Signature" />`;
+        } else {
+          slot.innerHTML = `<span class="sig-placeholder">${idx === 0 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ'}</span>`;
         }
+      });
+    };
 
-        function syncFieldAcrossPages(fieldKey, value, sourceEl) {
-          document.querySelectorAll('[data-sync-field="' + fieldKey + '"]').forEach(function (el) {
-            if (el !== sourceEl) el.textContent = value;
-          });
+    const syncFieldAcrossPages = (fieldKey, value, sourceEl) => {
+      overlay.querySelectorAll(`[data-sync-field="${fieldKey}"]`).forEach((el) => {
+        if (el !== sourceEl) el.textContent = value;
+      });
+    };
+
+    ['inspection', 'verify', 'approval'].forEach((role) => {
+      renderAllSlots(role);
+      const nameEls = overlay.querySelectorAll(`[data-signer-name="${role}"]`);
+      try {
+        const savedName = localStorage.getItem(NAME_PREFIX + role);
+        if (savedName && role !== 'inspection') {
+          nameEls.forEach((el) => { el.textContent = savedName; });
         }
-
-        ['inspection', 'verify', 'approval'].forEach(function (role) {
-          renderAllSlots(role);
-          var nameEls = document.querySelectorAll('[data-signer-name="' + role + '"]');
-          try {
-            var savedName = localStorage.getItem(NAME_PREFIX + role);
-            if (savedName && role !== 'inspection') {
-              nameEls.forEach(function (el) { el.textContent = savedName; });
-            }
-          } catch (e) {}
-          nameEls.forEach(function (nameEl) {
-            nameEl.addEventListener('blur', function () {
-              var val = nameEl.textContent.trim();
-              try { localStorage.setItem(NAME_PREFIX + role, val); } catch (e) {}
-              syncFieldAcrossPages('signer_' + role, val, nameEl);
-            });
-          });
-          document.querySelectorAll('[data-sig-slot="' + role + '"]').forEach(function (slot) {
-            slot.addEventListener('click', function () {
-              activeRole = role;
-              titleEl.textContent = '✍️ ใส่ลายเซ็น — ' + (LABELS[role] || role);
-              ctx.clearRect(0, 0, canvas.width, canvas.height);
-              hasDrawn = false;
-              backdrop.classList.add('open');
-            });
-          });
+      } catch (e) {}
+      nameEls.forEach((nameEl) => {
+        nameEl.addEventListener('blur', () => {
+          const val = nameEl.textContent.trim();
+          try { localStorage.setItem(NAME_PREFIX + role, val); } catch (e) {}
+          syncFieldAcrossPages(`signer_${role}`, val, nameEl);
         });
-
-        document.querySelectorAll('[data-sync-field]').forEach(function (el) {
-          el.addEventListener('input', function () {
-            syncFieldAcrossPages(el.getAttribute('data-sync-field'), el.textContent, el);
-          });
-        });
-
-        function getPos(e) {
-          var r = canvas.getBoundingClientRect();
-          var cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
-          var cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
-          return { x: cx * (canvas.width / r.width), y: cy * (canvas.height / r.height) };
-        }
-        function startDraw(e) {
-          drawing = true;
-          hasDrawn = true;
-          var p = getPos(e);
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineWidth = 2.4;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.strokeStyle = '#1e3a8a';
-          if (e.cancelable) e.preventDefault();
-        }
-        function moveDraw(e) {
-          if (!drawing) return;
-          var p = getPos(e);
-          ctx.lineTo(p.x, p.y);
-          ctx.stroke();
-          if (e.cancelable) e.preventDefault();
-        }
-        function endDraw() { drawing = false; }
-
-        canvas.addEventListener('mousedown', startDraw);
-        canvas.addEventListener('mousemove', moveDraw);
-        window.addEventListener('mouseup', endDraw);
-        canvas.addEventListener('touchstart', startDraw, { passive: false });
-        canvas.addEventListener('touchmove', moveDraw, { passive: false });
-        window.addEventListener('touchend', endDraw);
-
-        document.getElementById('sig-clear-btn').addEventListener('click', function () {
+      });
+      overlay.querySelectorAll(`[data-sig-slot="${role}"]`).forEach((slot) => {
+        slot.addEventListener('click', () => {
+          activeRole = role;
+          titleEl.textContent = `✍️ ใส่ลายเซ็น — ${LABELS[role] || role}`;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           hasDrawn = false;
+          backdrop.classList.add('open');
         });
-        document.getElementById('sig-cancel-btn').addEventListener('click', function () {
-          backdrop.classList.remove('open');
-        });
-        document.getElementById('sig-remove-btn').addEventListener('click', function () {
-          if (!activeRole) return;
-          try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
-          renderAllSlots(activeRole);
-          backdrop.classList.remove('open');
-        });
-        document.getElementById('sig-save-btn').addEventListener('click', function () {
-          if (!activeRole) return;
-          if (hasDrawn) {
-            var dataUrl = canvas.toDataURL('image/png');
-            try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
-            renderAllSlots(activeRole);
-          }
-          backdrop.classList.remove('open');
-        });
-        document.getElementById('sig-file-input').addEventListener('change', function (e) {
-          var file = e.target.files && e.target.files[0];
-          if (!file || !activeRole) return;
-          var reader = new FileReader();
-          reader.onload = function (ev) {
-            try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
-            renderAllSlots(activeRole);
-            backdrop.classList.remove('open');
-          };
-          reader.readAsDataURL(file);
-          e.target.value = '';
-        });
-      })();
-    </script>
-  `;
+      });
+    });
 
-  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, extraScript, true);
+    overlay.querySelectorAll('[data-sync-field]').forEach((el) => {
+      el.addEventListener('input', () => {
+        syncFieldAcrossPages(el.getAttribute('data-sync-field'), el.textContent, el);
+      });
+    });
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const pt = e.touches && e.touches[0] ? e.touches[0] : e;
+      return {
+        x: (pt.clientX - r.left) * (canvas.width / r.width),
+        y: (pt.clientY - r.top) * (canvas.height / r.height)
+      };
+    };
+    const startDraw = (e) => {
+      drawing = true;
+      hasDrawn = true;
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#1e3a8a';
+      if (e.cancelable) e.preventDefault();
+    };
+    const moveDraw = (e) => {
+      if (!drawing) return;
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      if (e.cancelable) e.preventDefault();
+    };
+    const endDraw = () => { drawing = false; };
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    overlay.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    overlay.addEventListener('touchend', endDraw);
+
+    overlay.querySelector('#sig-clear-btn').addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      hasDrawn = false;
+    });
+    overlay.querySelector('#sig-cancel-btn').addEventListener('click', () => {
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-remove-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
+      renderAllSlots(activeRole);
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-save-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      if (hasDrawn) {
+        const dataUrl = canvas.toDataURL('image/png');
+        try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
+        renderAllSlots(activeRole);
+      }
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-file-input').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !activeRole) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
+        renderAllSlots(activeRole);
+        backdrop.classList.remove('open');
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+  };
+
+  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, onMountReport, true);
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
