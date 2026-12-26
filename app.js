@@ -264,7 +264,7 @@ function bindPlantFilterEvents(onPlantChange) {
 }
 
 /* ==================== PRINT / PDF REPORT GENERATORS ==================== */
-function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', extraScript = '') {
+function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', extraScript = '', isPaginated = false) {
   const win = window.open('', '_blank');
   if (!win) {
     showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัปเพื่อพิมพ์/บันทึกเป็น PDF', 'error');
@@ -277,7 +277,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', e
   <title>${escapeHtml(title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
-    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${landscape ? '8mm 10mm' : '12mm'}; }
+    @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${landscape ? '7mm 9mm' : '12mm'}; }
     * { box-sizing: border-box; }
     body {
       font-family: 'Sarabun', 'TH Sarabun New', sans-serif;
@@ -286,11 +286,11 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', e
       line-height: 1.35;
       margin: 0;
       padding: 16px;
-      background: #f1f5f9;
+      background: #e2e8f0;
     }
     .print-toolbar {
       max-width: ${landscape ? '280mm' : '195mm'};
-      margin: 0 auto 12px;
+      margin: 0 auto 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -299,7 +299,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', e
       background: #ffffff;
       padding: 10px 14px;
       border-radius: 12px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
     }
     .print-toolbar-hint {
       font-size: 12.5px;
@@ -336,9 +336,9 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', e
     .sheet-page {
       max-width: ${landscape ? '280mm' : '195mm'};
       margin: 0 auto;
-      background: #ffffff;
-      padding: ${landscape ? '14px 18px' : '18px 20px'};
-      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+      background: ${isPaginated ? 'transparent' : '#ffffff'};
+      padding: ${isPaginated ? '0' : landscape ? '14px 18px' : '18px 20px'};
+      box-shadow: ${isPaginated ? 'none' : '0 4px 20px rgba(0,0,0,0.08)'};
     }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     th, td { border: 1px solid #1f2937; padding: 5px 7px; vertical-align: middle; }
@@ -367,7 +367,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', e
 <body>
   <div class="print-toolbar no-print">
     <div class="print-toolbar-hint">
-      ${landscape ? '💡 รูปแบบรายงานแนวนอน (A4 Landscape) • คลิกแก้ไขชื่อ/วันที่ หรือคลิกช่อง <strong>Signature</strong> เพื่อเซ็นชื่อ/อัปโหลดลายเซ็นก่อนพิมพ์ PDF' : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF'}
+      ${landscape ? '💡 รายงานแนวนอน (A4 Landscape) • เซ็นชื่อหรือแก้ไขชื่อ/วันที่ <strong>แค่หน้าแรก</strong> ระบบจะคัดลอกไปทุกหน้าให้อัตโนมัติ' : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF'}
     </div>
     <div class="print-toolbar-actions">
       <button class="print-btn" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
@@ -403,14 +403,25 @@ function formatEnReportDate(dateStr, addDays = 0, separator = '-') {
   return `${dd}${separator}${mon}${separator}${yy}`;
 }
 
-function getSpoonLogoSvg() {
-  return `<svg width="46" height="58" viewBox="0 0 46 58" xmlns="http://www.w3.org/2000/svg" aria-label="KSP Spoon Brand">
-    <rect x="1" y="1" width="44" height="45" fill="#e11d2e" stroke="#b91c1c" stroke-width="1"/>
-    <path d="M23 44 C15 44 10 38.5 11.5 32.5 C12.8 27.5 17.5 25 22.5 24 L37 5.5 L40.5 8 L26 26 C29.5 28.5 32 32 31.5 36.5 C31 41.2 27.5 44 23 44 Z" fill="#ffffff"/>
-    <ellipse cx="19.5" cy="34.5" rx="6.5" ry="5.2" fill="#ffffff"/>
-    <rect x="1" y="46" width="44" height="11" fill="#ffffff" stroke="#b91c1c" stroke-width="1"/>
-    <text x="23" y="54.2" text-anchor="middle" font-family="sans-serif" font-size="7.2" font-weight="700" fill="#dc2626">スプーン印</text>
-  </svg>`;
+function getSpoonLogoHtml() {
+  const logoUrl = new URL('./images/ksp-spoon-logo.png', window.location.href).href;
+  return `<img src="${escapeHtml(logoUrl)}" alt="KSP Spoon Brand" style="width:44px;height:56px;object-fit:contain;display:block;" />`;
+}
+
+function cleanImportedRemark(rawRemark) {
+  const txt = String(rawRemark || '').trim();
+  if (!txt) return '';
+  return txt
+    .split(/\s*\|\s*/)
+    .map((p) => p.trim())
+    .filter((p) => {
+      if (!p) return false;
+      if (/^นำเข้าจาก\s*PDF/i.test(p)) return false;
+      if (/^(ทวนสอบ|อนุมัติ)\s*:/i.test(p)) return false;
+      return true;
+    })
+    .join(' / ')
+    .trim();
 }
 
 function formatThaiShortDate(dateStr) {
@@ -654,81 +665,254 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
   };
 
   const formatRemarkCell = (r) => {
+    const statusStr = String(r.Status || '').trim();
+    const isIssueStatus = statusStr && statusStr !== 'ปกติ';
+    const hasFailedCheck = checkCols.some((c) => {
+      const v = String(r[c.key] ?? '').trim();
+      return v === 'ผิดปกติ' || v === 'ไม่ผ่าน';
+    });
+    const isAbnormalRow = isIssueStatus || hasFailedCheck;
+
     const parts = [];
     const dmg = String(r.Damaged_item_list || '').trim();
-    const rmk = String(r.Remark || '').trim();
+    const rmk = cleanImportedRemark(r.Remark);
     if (dmg && dmg !== 'ไม่มี' && !rmk.includes(dmg)) parts.push(dmg);
-    if (rmk) parts.push(rmk);
-    return escapeHtml(parts.join(' / '));
+    if (rmk) {
+      // Keep remark if abnormal row, decommissioned note, or real custom issue (drop generic normal boilerplate)
+      const isGenericNormalNote =
+        !isAbnormalRow &&
+        /^(ตู้ภายนอก|หัวรับน้ำดับเพลิง|ตู้เก็บชุดเก็บกู้สารเคมี|แรงดันถังปกติ|ตรวจเช็คตามแบบฟอร์ม|อุปกรณ์ครบชุด|ทดสอบเครื่องยนต์ดีเซล)/i.test(rmk);
+      if (!isGenericNormalNote) {
+        parts.push(rmk);
+      }
+    }
+    const text = parts.join(' / ').trim();
+    if (!text) return { html: '', isAbnormal: false };
+    return { html: escapeHtml(text), isAbnormal: isAbnormalRow };
   };
 
   const compactClass = checkCols.length >= 9 ? 'rpt-table-xs' : checkCols.length >= 6 ? 'rpt-table-sm' : '';
 
   const thHtml = isUnchecked
     ? `
-      <th style="width:42px;">ลำดับ</th>
-      <th style="width:120px;">รหัส</th>
+      <th style="width:40px;">ลำดับ</th>
+      <th style="width:118px;">รหัส</th>
       <th>ตำแหน่งที่ตั้ง</th>
       ${checkCols.map((c) => `<th>${escapeHtml(c.label.replace(/\s*\([^)]*\)/g, ''))}</th>`).join('')}
     `
     : `
-      <th style="width:38px;">ลำดับ</th>
-      <th style="width:110px;">รหัส</th>
+      <th style="width:36px;">ลำดับ</th>
+      <th style="width:108px;">รหัส</th>
       <th style="min-width:165px;">ตำแหน่งที่ตั้ง</th>
       ${checkCols.map((c) => `<th>${escapeHtml(c.label.replace(/^\d+(\.\d+)?\.\s*/, '').replace(/\s*\([^)]*\)/g, ''))}</th>`).join('')}
       <th style="min-width:95px;">หมายเหตุ</th>
     `;
 
   const totalCols = isUnchecked ? 3 + checkCols.length : 4 + checkCols.length;
-  const trHtml = safeRows
-    .map((r, idx) => {
-      if (isUnchecked) {
-        return `
-          <tr>
-            <td class="center">${idx + 1}</td>
-            <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
-            <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
-            ${checkCols.map((c) => `<td class="center">${escapeHtml(r[c.key] || '-')}</td>`).join('')}
-          </tr>
-        `;
-      }
+
+  // Paginate rows cleanly into A4 landscape pages (18 rows per page — matching official KSP PDFs)
+  const ROWS_PER_PAGE = 18;
+  const pageChunks = [];
+  if (safeRows.length === 0) {
+    pageChunks.push({ rows: [], startIdx: 0 });
+  } else {
+    for (let i = 0; i < safeRows.length; i += ROWS_PER_PAGE) {
+      pageChunks.push({ rows: safeRows.slice(i, i + ROWS_PER_PAGE), startIdx: i });
+    }
+  }
+  const totalPages = pageChunks.length;
+  const logoHtml = getSpoonLogoHtml();
+
+  const renderRowTr = (r, globalIdx) => {
+    if (isUnchecked) {
       return `
         <tr>
-          <td class="center">${idx + 1}</td>
+          <td class="center">${globalIdx + 1}</td>
           <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
           <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
-          ${checkCols.map((c) => `<td class="center">${formatCellSymbol(c, r[c.key])}</td>`).join('')}
-          <td class="rpt-remark">${formatRemarkCell(r)}</td>
+          ${checkCols.map((c) => `<td class="center">${escapeHtml(r[c.key] || '-')}</td>`).join('')}
         </tr>
+      `;
+    }
+    const rmkObj = formatRemarkCell(r);
+    const rmkCls = rmkObj.isAbnormal ? 'rpt-remark rpt-remark-ng' : 'rpt-remark rpt-remark-info';
+    return `
+      <tr>
+        <td class="center">${globalIdx + 1}</td>
+        <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
+        <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
+        ${checkCols.map((c) => `<td class="center">${formatCellSymbol(c, r[c.key])}</td>`).join('')}
+        <td class="${rmkCls}">${rmkObj.html}</td>
+      </tr>
+    `;
+  };
+
+  const pagesHtml = pageChunks
+    .map((chunk, pIdx) => {
+      const pageNum = pIdx + 1;
+      const bodyRowsHtml = chunk.rows.length
+        ? chunk.rows.map((r, i) => renderRowTr(r, chunk.startIdx + i)).join('')
+        : `<tr><td colspan="${totalCols}" class="center">ไม่มีข้อมูล</td></tr>`;
+
+      return `
+        <section class="rpt-page">
+          <div class="rpt-top">
+            <div class="rpt-logo">${logoHtml}</div>
+            <div class="rpt-head-main">
+              <div class="rpt-title-bar">
+                <span class="rpt-title-text">${escapeHtml(reportTitle)} &nbsp;&nbsp; ${escapeHtml(yearStr)}</span>
+                <span class="rpt-page-num">Page ${pageNum} / ${totalPages}</span>
+              </div>
+              <div class="rpt-meta-row">
+                <div class="rpt-meta-item">
+                  <span class="rpt-meta-label">Location:</span>
+                  <span class="rpt-meta-val" contenteditable="true" data-sync-field="location">${escapeHtml(plantShort)}</span>
+                </div>
+                <div class="rpt-meta-item" style="justify-content:center;">
+                  <span class="rpt-meta-label">Monthly:</span>
+                  <span class="rpt-meta-val" contenteditable="true" data-sync-field="monthly">${escapeHtml(monthEn)}</span>
+                </div>
+                <div class="rpt-meta-item right">
+                  <span class="rpt-meta-label">Inspect Date:</span>
+                  <span class="rpt-meta-val" contenteditable="true" data-sync-field="inspectDate">${escapeHtml(inspectDateDash)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rpt-table-wrap">
+            <table class="rpt-table ${compactClass}">
+              <thead><tr>${thHtml}</tr></thead>
+              <tbody>${bodyRowsHtml}</tbody>
+            </table>
+          </div>
+
+          <div class="rpt-page-footer">
+            <div class="rpt-rec">
+              <div class="rpt-rec-label">Recommendations:</div>
+              <div class="rpt-rec-line" contenteditable="true" data-sync-field="recommendations"></div>
+            </div>
+
+            <table class="rpt-sig-table">
+              <thead>
+                <tr>
+                  <th>Inspection</th>
+                  <th>Verify</th>
+                  <th>Approval</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Checked by:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="signer_inspection" data-signer-name="inspection">${escapeHtml(detectedInspector)}</span>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Signature:</span>
+                      <div class="sig-pad-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น (คัดลอกอัตโนมัติทุกหน้า)">
+                        <span class="sig-placeholder">${pageNum === 1 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ'}</span>
+                      </div>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Date:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="date_inspection">${escapeHtml(checkedDateSpace)}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Verified by:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="signer_verify" data-signer-name="verify">นาย อิทธิวัฒน์ สามแท่น</span>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Signature:</span>
+                      <div class="sig-pad-slot" data-sig-slot="verify" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น (คัดลอกอัตโนมัติทุกหน้า)">
+                        <span class="sig-placeholder">${pageNum === 1 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ'}</span>
+                      </div>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Date:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="date_verify">${escapeHtml(checkedDateSpace)}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Approved by:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="signer_approval" data-signer-name="approval">นาย มิตรภาพ มีคุณ</span>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Signature:</span>
+                      <div class="sig-pad-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น (คัดลอกอัตโนมัติทุกหน้า)">
+                        <span class="sig-placeholder">${pageNum === 1 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ'}</span>
+                      </div>
+                    </div>
+                    <div class="sig-row">
+                      <span class="sig-lbl">Date:</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="date_approval">${escapeHtml(approvedDateSpace)}</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       `;
     })
     .join('');
 
   const extraHead = `
     <style>
+      .rpt-page {
+        background: #ffffff;
+        width: 279mm;
+        min-height: 193mm;
+        margin: 0 auto 16px;
+        padding: 10px 14px 10px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+        display: flex;
+        flex-direction: column;
+        page-break-after: always;
+        break-after: page;
+      }
+      .rpt-page:last-of-type {
+        margin-bottom: 0;
+        page-break-after: auto;
+        break-after: auto;
+      }
       .rpt-top {
         display: flex;
         align-items: flex-start;
-        gap: 14px;
-        margin-bottom: 6px;
+        gap: 12px;
+        margin-bottom: 4px;
       }
       .rpt-logo { flex-shrink: 0; }
       .rpt-head-main { flex: 1; }
-      .rpt-title-row {
+      .rpt-title-bar {
+        position: relative;
         text-align: center;
-        font-size: 20px;
+        margin: 0 0 6px;
+      }
+      .rpt-title-text {
+        font-size: 19px;
         font-weight: 700;
         letter-spacing: 0.2px;
-        margin: 2px 0 8px;
         color: #000;
+      }
+      .rpt-page-num {
+        position: absolute;
+        right: 0;
+        top: 4px;
+        font-size: 11px;
+        color: #475569;
+        font-weight: 600;
       }
       .rpt-meta-row {
         display: flex;
         justify-content: space-between;
         align-items: flex-end;
-        gap: 24px;
-        font-size: 13px;
-        margin-bottom: 4px;
+        gap: 20px;
+        font-size: 12.5px;
+        margin-bottom: 2px;
       }
       .rpt-meta-item {
         display: flex;
@@ -746,82 +930,85 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         padding: 0 6px 1px;
         display: inline-block;
       }
+      .rpt-table-wrap { flex: 1; }
       .rpt-table {
         width: 100%;
         border-collapse: collapse;
-        margin-top: 4px;
-        font-size: 11.5px;
+        margin-top: 3px;
+        font-size: 11px;
       }
-      .rpt-table-sm { font-size: 10.5px; }
-      .rpt-table-xs { font-size: 9.2px; }
+      .rpt-table-sm { font-size: 10px; }
+      .rpt-table-xs { font-size: 9px; }
       .rpt-table th, .rpt-table td {
         border: 1px solid #000;
-        padding: 3px 5px;
-        line-height: 1.25;
+        padding: 2.5px 5px;
+        line-height: 1.22;
       }
-      .rpt-table thead { display: table-header-group; }
       .rpt-table th {
         background: #ffffff;
         color: #000;
         font-weight: 700;
         text-align: center;
-        border-top: 1.8px solid #000;
-        border-bottom: 1.5px solid #000;
+        border-top: 1.6px solid #000;
+        border-bottom: 1.4px solid #000;
       }
-      .rpt-table tbody tr { page-break-inside: avoid; }
       .rpt-code { white-space: nowrap; font-weight: 600; }
       .rpt-loc { text-align: left; }
-      .rpt-remark { text-align: left; color: #b91c1c; font-weight: 600; }
-      .rpt-ok { font-size: 13px; font-weight: 700; color: #111827; }
-      .rpt-ng { font-size: 13px; font-weight: 700; color: #dc2626; }
-      .rpt-na { font-size: 10.5px; color: #334155; }
+      .rpt-remark { text-align: left; font-weight: 600; }
+      .rpt-remark-ng { color: #b91c1c; }
+      .rpt-remark-info { color: #334155; font-weight: 400; }
+      .rpt-ok { font-size: 12.5px; font-weight: 700; color: #111827; }
+      .rpt-ng { font-size: 12.5px; font-weight: 700; color: #dc2626; }
+      .rpt-na { font-size: 10px; color: #334155; }
 
-      .rpt-rec {
-        margin-top: 8px;
-        font-size: 12px;
+      .rpt-page-footer {
+        margin-top: auto;
+        padding-top: 6px;
         page-break-inside: avoid;
+      }
+      .rpt-rec {
+        font-size: 11.5px;
       }
       .rpt-rec-label { font-weight: 700; color: #000; }
       .rpt-rec-line {
         border-bottom: 1px solid #000;
-        min-height: 18px;
-        padding: 2px 4px;
-        margin-top: 2px;
+        min-height: 16px;
+        padding: 1px 4px;
+        margin-top: 1px;
       }
 
       .rpt-sig-table {
         width: 100%;
         border-collapse: collapse;
-        margin-top: 14px;
+        margin-top: 8px;
         border: 1.5px solid #000;
-        page-break-inside: avoid;
-        font-size: 12px;
+        font-size: 11.5px;
       }
       .rpt-sig-table th {
         background: #ffffff;
         border: 1.5px solid #000;
-        padding: 4px 8px;
+        padding: 3px 8px;
         font-weight: 700;
-        font-size: 12.5px;
+        font-size: 12px;
         text-align: center;
         width: 33.33%;
       }
       .rpt-sig-table td {
         border: 1.5px solid #000;
-        padding: 6px 10px 8px;
+        padding: 5px 10px 6px;
         vertical-align: top;
       }
       .sig-row {
         display: flex;
         align-items: flex-end;
         gap: 6px;
-        margin-bottom: 5px;
+        margin-bottom: 4px;
       }
       .sig-row:last-child { margin-bottom: 0; }
       .sig-lbl {
         font-style: italic;
         font-weight: 700;
-        min-width: 78px;
+        min-width: 74px;
         text-align: right;
         white-space: nowrap;
         color: #111827;
@@ -830,14 +1017,14 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         flex: 1;
         border-bottom: 1px solid #000;
         text-align: center;
-        min-height: 20px;
+        min-height: 18px;
         padding: 0 4px 1px;
         color: #111827;
       }
       .sig-pad-slot {
         flex: 1;
         border-bottom: 1px solid #000;
-        height: 36px;
+        height: 32px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -847,13 +1034,13 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
       }
       .sig-pad-slot:hover { background: #ecfdf5; }
       .sig-pad-slot img {
-        max-height: 34px;
+        max-height: 30px;
         max-width: 100%;
         object-fit: contain;
         display: block;
       }
       .sig-placeholder {
-        font-size: 10.5px;
+        font-size: 10px;
         color: #94a3b8;
         font-style: italic;
       }
@@ -912,6 +1099,14 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         color: #fff;
       }
       @media print {
+        .rpt-page {
+          width: 100%;
+          height: 193mm;
+          min-height: 193mm;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
         .sig-placeholder { display: none !important; }
         .sig-pad-slot:hover { background: transparent !important; }
         .sig-modal-backdrop { display: none !important; }
@@ -920,102 +1115,12 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
   `;
 
   const bodyHtml = `
-    <div class="rpt-top">
-      <div class="rpt-logo">${getSpoonLogoSvg()}</div>
-      <div class="rpt-head-main">
-        <div class="rpt-title-row">${escapeHtml(reportTitle)} &nbsp;&nbsp; ${escapeHtml(yearStr)}</div>
-        <div class="rpt-meta-row">
-          <div class="rpt-meta-item">
-            <span class="rpt-meta-label">Location:</span>
-            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(plantShort)}</span>
-          </div>
-          <div class="rpt-meta-item" style="justify-content:center;">
-            <span class="rpt-meta-label">Monthly:</span>
-            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(monthEn)}</span>
-          </div>
-          <div class="rpt-meta-item right">
-            <span class="rpt-meta-label">Inspect Date:</span>
-            <span class="rpt-meta-val" contenteditable="true">${escapeHtml(inspectDateDash)}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <table class="rpt-table ${compactClass}">
-      <thead><tr>${thHtml}</tr></thead>
-      <tbody>${trHtml || `<tr><td colspan="${totalCols}" class="center">ไม่มีข้อมูล</td></tr>`}</tbody>
-    </table>
-
-    <div class="rpt-rec">
-      <div class="rpt-rec-label">Recommendations:</div>
-      <div class="rpt-rec-line" contenteditable="true"></div>
-    </div>
-
-    <table class="rpt-sig-table">
-      <thead>
-        <tr>
-          <th>Inspection</th>
-          <th>Verify</th>
-          <th>Approval</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>
-            <div class="sig-row">
-              <span class="sig-lbl">Checked by:</span>
-              <span class="sig-field" contenteditable="true" data-signer-name="inspection">${escapeHtml(detectedInspector)}</span>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Signature:</span>
-              <div class="sig-pad-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
-                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
-              </div>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Date:</span>
-              <span class="sig-field" contenteditable="true">${escapeHtml(checkedDateSpace)}</span>
-            </div>
-          </td>
-          <td>
-            <div class="sig-row">
-              <span class="sig-lbl">Verified by:</span>
-              <span class="sig-field" contenteditable="true" data-signer-name="verify">นาย อิทธิวัฒน์ สามแท่น</span>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Signature:</span>
-              <div class="sig-pad-slot" data-sig-slot="verify" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
-                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
-              </div>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Date:</span>
-              <span class="sig-field" contenteditable="true">${escapeHtml(checkedDateSpace)}</span>
-            </div>
-          </td>
-          <td>
-            <div class="sig-row">
-              <span class="sig-lbl">Approved by:</span>
-              <span class="sig-field" contenteditable="true" data-signer-name="approval">นาย มิตรภาพ มีคุณ</span>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Signature:</span>
-              <div class="sig-pad-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดลายเซ็น">
-                <span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>
-              </div>
-            </div>
-            <div class="sig-row">
-              <span class="sig-lbl">Date:</span>
-              <span class="sig-field" contenteditable="true">${escapeHtml(approvedDateSpace)}</span>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    ${pagesHtml}
 
     <div class="sig-modal-backdrop no-print" id="sig-modal-backdrop">
       <div class="sig-modal">
         <h3 id="sig-modal-title">✍️ ใส่ลายเซ็น</h3>
+        <div style="font-size:12px;color:#475569;margin-bottom:8px;">เซ็นชื่อหรืออัปโหลดรูปเพียงครั้งเดียว ระบบจะคัดลอกใส่ให้ครบทุกหน้าอัตโนมัติ</div>
         <canvas class="sig-canvas" id="sig-canvas" width="400" height="160"></canvas>
         <div class="sig-modal-actions">
           <div style="display:flex;gap:6px;align-items:center;">
@@ -1028,7 +1133,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
           <div style="display:flex;gap:6px;">
             <button type="button" class="sig-btn" id="sig-remove-btn">ลบลายเซ็น</button>
             <button type="button" class="sig-btn" id="sig-cancel-btn">ยกเลิก</button>
-            <button type="button" class="sig-btn primary" id="sig-save-btn">บันทึกลายเซ็น</button>
+            <button type="button" class="sig-btn primary" id="sig-save-btn">บันทึกลายเซ็นทุกหน้า</button>
           </div>
         </div>
       </div>
@@ -1049,32 +1154,42 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         var drawing = false;
         var hasDrawn = false;
 
-        function renderSlot(role) {
-          var slot = document.querySelector('[data-sig-slot="' + role + '"]');
-          if (!slot) return;
+        function renderAllSlots(role) {
+          var slots = document.querySelectorAll('[data-sig-slot="' + role + '"]');
           var saved = '';
           try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
-          if (saved) {
-            slot.innerHTML = '<img src="' + saved + '" alt="Signature" />';
-          } else {
-            slot.innerHTML = '<span class="sig-placeholder">คลิกเพื่อใส่ลายเซ็น</span>';
-          }
+          slots.forEach(function (slot, idx) {
+            if (saved) {
+              slot.innerHTML = '<img src="' + saved + '" alt="Signature" />';
+            } else {
+              slot.innerHTML = '<span class="sig-placeholder">' + (idx === 0 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ') + '</span>';
+            }
+          });
+        }
+
+        function syncFieldAcrossPages(fieldKey, value, sourceEl) {
+          document.querySelectorAll('[data-sync-field="' + fieldKey + '"]').forEach(function (el) {
+            if (el !== sourceEl) el.textContent = value;
+          });
         }
 
         ['inspection', 'verify', 'approval'].forEach(function (role) {
-          renderSlot(role);
-          var nameEl = document.querySelector('[data-signer-name="' + role + '"]');
-          if (nameEl) {
-            try {
-              var savedName = localStorage.getItem(NAME_PREFIX + role);
-              if (savedName && role !== 'inspection') nameEl.textContent = savedName;
-            } catch (e) {}
+          renderAllSlots(role);
+          var nameEls = document.querySelectorAll('[data-signer-name="' + role + '"]');
+          try {
+            var savedName = localStorage.getItem(NAME_PREFIX + role);
+            if (savedName && role !== 'inspection') {
+              nameEls.forEach(function (el) { el.textContent = savedName; });
+            }
+          } catch (e) {}
+          nameEls.forEach(function (nameEl) {
             nameEl.addEventListener('blur', function () {
-              try { localStorage.setItem(NAME_PREFIX + role, nameEl.textContent.trim()); } catch (e) {}
+              var val = nameEl.textContent.trim();
+              try { localStorage.setItem(NAME_PREFIX + role, val); } catch (e) {}
+              syncFieldAcrossPages('signer_' + role, val, nameEl);
             });
-          }
-          var slot = document.querySelector('[data-sig-slot="' + role + '"]');
-          if (slot) {
+          });
+          document.querySelectorAll('[data-sig-slot="' + role + '"]').forEach(function (slot) {
             slot.addEventListener('click', function () {
               activeRole = role;
               titleEl.textContent = '✍️ ใส่ลายเซ็น — ' + (LABELS[role] || role);
@@ -1082,7 +1197,13 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
               hasDrawn = false;
               backdrop.classList.add('open');
             });
-          }
+          });
+        });
+
+        document.querySelectorAll('[data-sync-field]').forEach(function (el) {
+          el.addEventListener('input', function () {
+            syncFieldAcrossPages(el.getAttribute('data-sync-field'), el.textContent, el);
+          });
         });
 
         function getPos(e) {
@@ -1129,7 +1250,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         document.getElementById('sig-remove-btn').addEventListener('click', function () {
           if (!activeRole) return;
           try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
-          renderSlot(activeRole);
+          renderAllSlots(activeRole);
           backdrop.classList.remove('open');
         });
         document.getElementById('sig-save-btn').addEventListener('click', function () {
@@ -1137,7 +1258,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
           if (hasDrawn) {
             var dataUrl = canvas.toDataURL('image/png');
             try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
-            renderSlot(activeRole);
+            renderAllSlots(activeRole);
           }
           backdrop.classList.remove('open');
         });
@@ -1147,7 +1268,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
           var reader = new FileReader();
           reader.onload = function (ev) {
             try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
-            renderSlot(activeRole);
+            renderAllSlots(activeRole);
             backdrop.classList.remove('open');
           };
           reader.readAsDataURL(file);
@@ -1157,7 +1278,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     </script>
   `;
 
-  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, extraScript);
+  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, extraScript, true);
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
