@@ -188,6 +188,11 @@ function doPost(e) {
       return jsonResponse_({ ok: true, data: created });
     }
 
+    if (action === 'batchCreate') {
+      var createdList = batchCreateRows_(sheetName, body.rows || []);
+      return jsonResponse_({ ok: true, count: createdList.length, data: createdList });
+    }
+
     if (action === 'update') {
       var updated = updateRow_(sheetName, body.id, body.data || {});
       return jsonResponse_({ ok: true, data: updated });
@@ -334,6 +339,44 @@ function createRow_(sheetName, rawData) {
 
   sheet.appendRow(rowValues);
   return data;
+}
+
+function batchCreateRows_(sheetName, rawRows) {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+  var sheet = getOrCreateSheet_(sheetName);
+  var headers = getHeaders_(sheet);
+
+  var nextId = 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var idColIdx = headers.indexOf('ID') + 1;
+    if (idColIdx > 0) {
+      var ids = sheet.getRange(2, idColIdx, lastRow - 1, 1).getValues();
+      ids.forEach(function(r) {
+        var n = parseInt(r[0], 10);
+        if (!isNaN(n) && n >= nextId) nextId = n + 1;
+      });
+    } else {
+      nextId = lastRow;
+    }
+  }
+
+  var nowIso = new Date().toISOString();
+  var createdItems = [];
+  var valuesMatrix = rawRows.map(function(rawData) {
+    var data = processPhotos_(sheetName, rawData || {});
+    data.ID = nextId++;
+    data.UpdatedAt = nowIso;
+    createdItems.push(data);
+    return headers.map(function(h) {
+      return data[h] !== undefined && data[h] !== null ? data[h] : '';
+    });
+  });
+
+  if (valuesMatrix.length > 0) {
+    sheet.getRange(lastRow + 1, 1, valuesMatrix.length, headers.length).setValues(valuesMatrix);
+  }
+  return createdItems;
 }
 
 function updateRow_(sheetName, id, rawData) {
