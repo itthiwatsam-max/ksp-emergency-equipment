@@ -11733,7 +11733,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1468",
@@ -11741,7 +11741,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1469",
@@ -11749,7 +11749,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1470",
@@ -11757,7 +11757,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น2",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1471",
@@ -11765,7 +11765,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น1",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1472",
@@ -11773,7 +11773,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น1",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1473",
@@ -11781,7 +11781,7 @@
         "EmType":  "EM08_Fire_Exit",
         "Location":  "TG_control_ชั้น1",
         "Status":  "ใช้งานได้",
-        "Plant":  "KSP"
+        "Plant":  "KPPP"
     },
     {
         "ID":  "SP-1474",
