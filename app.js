@@ -303,6 +303,8 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       border-bottom: 1px solid #cbd5e1;
       padding: 10px 14px;
       padding-top: calc(10px + env(safe-area-inset-top, 0px));
+      padding-left: max(14px, env(safe-area-inset-left, 0px));
+      padding-right: max(14px, env(safe-area-inset-right, 0px));
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -325,7 +327,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       display: flex;
       gap: 8px;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
     .pdf-print-btn {
       background: #159862;
@@ -352,11 +354,32 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       cursor: pointer;
       white-space: nowrap;
     }
+    .pdf-zoom-btn {
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pdf-zoom-btn.active {
+      background: #e8f5ee;
+      color: #0b5d3b;
+      border-color: #159862;
+    }
     .pdf-print-scroll {
       flex: 1;
       overflow: auto;
       -webkit-overflow-scrolling: touch;
       padding: 14px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    .pdf-zoom-stage {
+      width: fit-content;
+      margin: 0 auto;
     }
     .pdf-sheet-page {
       width: ${isPaginated ? 'fit-content' : landscape ? '280mm' : '195mm'};
@@ -366,6 +389,33 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       background: ${isPaginated ? 'transparent' : '#ffffff'};
       padding: ${isPaginated ? '0' : landscape ? '14px 18px' : '18px 20px'};
       box-shadow: ${isPaginated ? 'none' : '0 4px 20px rgba(0,0,0,0.08)'};
+    }
+    @media (max-width: 960px), (max-height: 560px) {
+      .pdf-print-toolbar {
+        flex-wrap: nowrap;
+        padding-top: calc(5px + env(safe-area-inset-top, 0px));
+        padding-bottom: 5px;
+        padding-left: max(10px, env(safe-area-inset-left, 0px));
+        padding-right: max(10px, env(safe-area-inset-right, 0px));
+        gap: 6px;
+        min-height: 38px;
+      }
+      .pdf-print-toolbar-left {
+        flex-wrap: nowrap;
+      }
+      .pdf-print-toolbar-hint {
+        display: none !important;
+      }
+      .pdf-close-btn,
+      .pdf-zoom-btn,
+      .pdf-print-btn {
+        padding: 5px 11px;
+        font-size: 12px;
+        line-height: 1.2;
+      }
+      .pdf-print-scroll {
+        padding: 8px 6px calc(16px + env(safe-area-inset-bottom, 0px));
+      }
     }
     #pdf-print-overlay table { width: 100%; border-collapse: collapse; margin-top: 8px; }
     #pdf-print-overlay th, #pdf-print-overlay td { border: 1px solid #1f2937; padding: 5px 7px; vertical-align: middle; }
@@ -410,7 +460,13 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
         padding: 0 !important;
         height: auto !important;
       }
+      .pdf-zoom-stage {
+        width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+      }
       .pdf-sheet-page {
+        transform: none !important;
         box-shadow: none !important;
         padding: 0 !important;
         width: 100% !important;
@@ -441,12 +497,15 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
         <div class="pdf-print-toolbar-hint">${hintText}</div>
       </div>
       <div class="pdf-print-toolbar-actions">
-        <button type="button" class="pdf-print-btn" id="pdf-overlay-print">🖨️ พิมพ์ / บันทึก PDF</button>
+        <button type="button" class="pdf-zoom-btn" id="pdf-overlay-zoom" title="สลับขนาดหน้ากระดาษให้พอดีจอ / 100%">🔍 พอดีจอ</button>
+        <button type="button" class="pdf-print-btn" id="pdf-overlay-print">🖨️ พิมพ์ / PDF</button>
       </div>
     </div>
-    <div class="pdf-print-scroll">
-      <div class="pdf-sheet-page">
-        ${bodyHtml}
+    <div class="pdf-print-scroll" id="pdf-print-scroll">
+      <div class="pdf-zoom-stage" id="pdf-zoom-stage">
+        <div class="pdf-sheet-page" id="pdf-sheet-page">
+          ${bodyHtml}
+        </div>
       </div>
     </div>
   `;
@@ -455,13 +514,84 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
   document.title = title;
   if (appRoot) appRoot.style.display = 'none';
 
+  // Move any fixed modal (e.g. signature modal) out of the transformed sheet container so position:fixed always fills the viewport
+  const sigModalEl = overlay.querySelector('#sig-modal-backdrop');
+  if (sigModalEl && sigModalEl.parentElement !== overlay) {
+    overlay.appendChild(sigModalEl);
+  }
+
+  const scrollEl = overlay.querySelector('#pdf-print-scroll');
+  const stageEl = overlay.querySelector('#pdf-zoom-stage');
+  const sheetEl = overlay.querySelector('#pdf-sheet-page');
+  const zoomBtn = overlay.querySelector('#pdf-overlay-zoom');
+
+  let fitToScreen = window.innerWidth <= 1024;
+  let zoomRafId = 0;
+
+  const resetZoomStyles = () => {
+    sheetEl.style.transform = '';
+    sheetEl.style.transformOrigin = '';
+    stageEl.style.width = '';
+    stageEl.style.height = '';
+  };
+
+  const applyZoom = () => {
+    if (!overlay.isConnected) return;
+    resetZoomStyles();
+    const naturalW = sheetEl.scrollWidth || sheetEl.offsetWidth;
+    const naturalH = sheetEl.scrollHeight || sheetEl.offsetHeight;
+    const availW = Math.max(240, scrollEl.clientWidth - 16);
+    const needsFit = naturalW > availW + 8;
+
+    if (!needsFit) {
+      zoomBtn.style.display = 'none';
+      return;
+    }
+    zoomBtn.style.display = '';
+
+    if (fitToScreen) {
+      const scale = Math.max(0.25, Math.min(1, availW / naturalW));
+      sheetEl.style.transformOrigin = 'top left';
+      sheetEl.style.transform = `scale(${scale})`;
+      stageEl.style.width = `${Math.ceil(naturalW * scale)}px`;
+      stageEl.style.height = `${Math.ceil(naturalH * scale)}px`;
+      zoomBtn.textContent = '🔍 100%';
+      zoomBtn.classList.add('active');
+    } else {
+      zoomBtn.textContent = '🔍 พอดีจอ';
+      zoomBtn.classList.remove('active');
+    }
+  };
+
+  const scheduleApplyZoom = () => {
+    if (zoomRafId) cancelAnimationFrame(zoomRafId);
+    zoomRafId = requestAnimationFrame(() => {
+      applyZoom();
+    });
+  };
+
+  const onBeforePrint = () => {
+    resetZoomStyles();
+  };
+  const onAfterPrint = () => {
+    scheduleApplyZoom();
+  };
+  const onOrientationChange = () => {
+    setTimeout(scheduleApplyZoom, 150);
+  };
+
   const closeOverlay = () => {
+    if (zoomRafId) cancelAnimationFrame(zoomRafId);
     overlay.remove();
     styleEl.remove();
     document.title = origTitle;
     if (appRoot) appRoot.style.display = '';
     window.scrollTo(0, origScrollY);
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('resize', scheduleApplyZoom);
+    window.removeEventListener('orientationchange', onOrientationChange);
+    window.removeEventListener('beforeprint', onBeforePrint);
+    window.removeEventListener('afterprint', onAfterPrint);
   };
 
   const onKeyDown = (e) => {
@@ -475,15 +605,28 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
     }
   };
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', scheduleApplyZoom);
+  window.addEventListener('orientationchange', onOrientationChange);
+  window.addEventListener('beforeprint', onBeforePrint);
+  window.addEventListener('afterprint', onAfterPrint);
 
   overlay.querySelector('#pdf-overlay-close').addEventListener('click', closeOverlay);
+  zoomBtn.addEventListener('click', () => {
+    fitToScreen = !fitToScreen;
+    applyZoom();
+  });
   overlay.querySelector('#pdf-overlay-print').addEventListener('click', () => {
+    resetZoomStyles();
     window.print();
+    setTimeout(scheduleApplyZoom, 300);
   });
 
   if (typeof onMountFn === 'function') {
     onMountFn(overlay);
   }
+
+  scheduleApplyZoom();
+  setTimeout(scheduleApplyZoom, 180);
 }
 
 const EN_MONTH_NAMES = [
@@ -1200,6 +1343,17 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         background: #159862;
         border-color: #159862;
         color: #fff;
+      }
+      @media (max-height: 520px) {
+        .sig-modal {
+          max-height: 92vh;
+          overflow-y: auto;
+          padding: 10px 14px;
+        }
+        .sig-modal h3 { font-size: 14px; margin-bottom: 4px; }
+        .sig-canvas { height: 105px; }
+        .sig-modal-actions { margin-top: 8px; gap: 6px; }
+        .sig-btn { padding: 5px 10px; font-size: 12px; }
       }
       @media print {
         .rpt-page {
