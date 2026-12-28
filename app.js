@@ -427,7 +427,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
     #pdf-print-overlay .center { text-align: center; }
     #pdf-print-overlay .check-mark { font-size: 15px; font-weight: 700; color: #0b5d3b; }
     #pdf-print-overlay .fail-mark { font-size: 15px; font-weight: 700; color: #dc2626; }
-    #pdf-print-overlay .doc-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+    #pdf-print-overlay .doc-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
     #pdf-print-overlay .doc-title { text-align: center; flex: 1; }
     #pdf-print-overlay .doc-title h1 { margin: 0; font-size: 19px; }
     #pdf-print-overlay .doc-title h2 { margin: 2px 0 0; font-size: 15px; font-weight: 600; color: #374151; }
@@ -693,8 +693,8 @@ function printSingleRecordPdf(cat, record) {
 
     const bodyHtml = `
       <div class="doc-header">
-        <div style="width:90px;font-weight:700;font-size:12px;color:#0b5d3b;">
-          KSP / KPPP<br/><span style="font-weight:400;color:#4b5563;">Safety Section</span>
+        <div style="width:90px;display:flex;align-items:center;justify-content:flex-start;">
+          ${getSpoonLogoHtml()}
         </div>
         <div class="doc-title">
           <h1>แบบตรวจเช็คเครื่องสูบน้ำดับเพลิง</h1>
@@ -842,6 +842,9 @@ function printSingleRecordPdf(cat, record) {
 
   const bodyHtml = `
     <div class="doc-header">
+      <div style="width:64px;display:flex;align-items:center;justify-content:flex-start;">
+        ${getSpoonLogoHtml()}
+      </div>
       <div class="doc-title">
         <h1>ใบรายงานการตรวจสอบอุปกรณ์ฉุกเฉิน — ${escapeHtml(cat.shortName)}</h1>
         <h2>${escapeHtml(cat.thaiName)} (${escapeHtml(APP_META.organization)})</h2>
