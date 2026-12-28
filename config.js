@@ -17,7 +17,7 @@ export const PASS_FAIL_CHOICES = ['ผ่าน', 'ไม่ผ่าน', 'ไ�
 
 export const FACTORY_CHOICES = ['KSP / KPPP', 'KSP', 'KPPP'];
 
-export const STATUS_CHOICES = ['ปกติ', 'ผิดปกติ', 'อยู่ระหว่างซ่อมแซม'];
+export const STATUS_CHOICES = ['ปกติ', 'ผิดปกติ', 'อยู่ระหว่างซ่อมแซม', 'แก้ไขเสร็จ'];
 
 export const DAMAGED_CHOICES = [
   'ไม่มี',

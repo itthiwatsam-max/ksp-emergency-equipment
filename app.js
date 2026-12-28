@@ -19,6 +19,8 @@ import {
   getMasterEquipment,
   getAllCategoryRecords,
   computeMonthlyCategoryStatus,
+  isRecordFixed,
+  getEffectiveStatus,
   clearDataCache,
   isPreviewAllCheckedEnabled,
   setPreviewAllCheckedEnabled,
@@ -127,6 +129,7 @@ function getStatusBadgeHtml(status) {
   const val = String(status || '').trim();
   if (!val) return '<span class="status-badge neutral">ยังไม่ระบุ</span>';
   if (val === 'ปกติ' || val === 'ใช้งานได้' || val === 'ผ่าน') return `<span class="status-badge normal">${escapeHtml(val)}</span>`;
+  if (val === 'แก้ไขเสร็จ' || val.includes('แก้ไขเสร็จ')) return `<span class="status-badge fixed">${escapeHtml(val)}</span>`;
   if (val.includes('ซ่อม')) return `<span class="status-badge repair">${escapeHtml(val)}</span>`;
   if (val.includes('ไม่มี') || val === 'N/A') return `<span class="status-badge neutral">${escapeHtml(val)}</span>`;
   return `<span class="status-badge abnormal">${escapeHtml(val)}</span>`;
@@ -912,8 +915,9 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
 
   const formatRemarkCell = (r) => {
     const statusStr = String(r.Status || '').trim();
-    const isIssueStatus = statusStr && statusStr !== 'ปกติ';
-    const hasFailedCheck = checkCols.some((c) => {
+    const isFixed = isRecordFixed(r);
+    const isIssueStatus = !isFixed && statusStr && statusStr !== 'ปกติ';
+    const hasFailedCheck = !isFixed && checkCols.some((c) => {
       const v = String(r[c.key] ?? '').trim();
       return v === 'ผิดปกติ' || v === 'ไม่ผ่าน';
     });
@@ -2021,6 +2025,7 @@ function renderDashboardView(isLoading) {
   let totalChecked = 0;
   let totalUnchecked = 0;
   let totalAbnormal = 0;
+  let totalFixed = 0;
   let totalRepair = 0;
   let totalFault = 0;
 
@@ -2030,7 +2035,9 @@ function renderDashboardView(isLoading) {
     totalChecked += st.checkedCount;
     totalUnchecked += st.uncheckedCount;
     totalAbnormal += st.abnormalCount;
+    totalFixed += st.fixedCount || 0;
     st.checkedItems.forEach((item) => {
+      if (isRecordFixed(item)) return;
       const s = String(item.Status || '').trim();
       if (s && s !== 'ปกติ') {
         if (s.includes('ซ่อม')) totalRepair += 1;
@@ -2046,8 +2053,9 @@ function renderDashboardView(isLoading) {
     : totalChecked > 0 ? 100 : 0;
   const uncheckedPct = Math.max(0, 100 - progressPct);
 
-  const totalNormal = Math.max(0, totalChecked - totalAbnormal);
-  const normalPctNum = totalChecked > 0 ? (totalNormal / totalChecked) * 100 : 0;
+  const totalNormal = Math.max(0, totalChecked - totalAbnormal - totalFixed);
+  const totalReady = totalNormal + totalFixed;
+  const normalPctNum = totalChecked > 0 ? (totalReady / totalChecked) * 100 : 0;
   const abnormalPctNum = totalChecked > 0 ? (totalAbnormal / totalChecked) * 100 : 0;
   const formatPct = (val) => {
     if (val === 0) return '0%';
@@ -2118,7 +2126,7 @@ function renderDashboardView(isLoading) {
   const allAbnormalItems = [];
 
   statsByCat.forEach(({ cat, st }) => {
-    const abnInCat = st.checkedItems.filter((item) => item.Status && item.Status !== 'ปกติ');
+    const abnInCat = st.checkedItems.filter((item) => !isRecordFixed(item) && item.Status && item.Status !== 'ปกติ');
     if (abnInCat.length > 0) {
       const color = ABNORMAL_PALETTE[abnormalSegments.length % ABNORMAL_PALETTE.length];
       abnormalSegments.push({
@@ -2272,6 +2280,10 @@ function renderDashboardView(isLoading) {
             <div class="mini-stat-label">⚠️ พบผิดปกติ</div>
             <div class="mini-stat-val coral">${isLoading ? '·' : totalFault.toLocaleString()}</div>
           </div>
+          <div class="mini-stat stat-fixed">
+            <div class="mini-stat-label">🛠️ แก้ไขเสร็จ</div>
+            <div class="mini-stat-val sky">${isLoading ? '·' : totalFixed.toLocaleString()}</div>
+          </div>
         </div>
       </div>
 
@@ -2288,7 +2300,7 @@ function renderDashboardView(isLoading) {
           <div style="background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:10px 12px;">
             <div style="font-size:0.72rem;font-weight:600;opacity:0.92;">✅ อุปกรณ์ปกติ</div>
             <div style="font-size:1.55rem;font-weight:800;line-height:1.15;margin-top:2px;color:#ffffff;">${isLoading ? '…' : normalPctText}</div>
-            <div style="font-size:0.68rem;opacity:0.88;margin-top:2px;">${isLoading ? '·' : totalNormal.toLocaleString()} รายการ</div>
+            <div style="font-size:0.68rem;opacity:0.88;margin-top:2px;">${isLoading ? '·' : `${totalReady.toLocaleString()} รายการ${totalFixed > 0 ? ` (แก้ไขเสร็จ ${totalFixed})` : ''}`}</div>
           </div>
           <div style="background:rgba(255,99,99,0.28);border:1px solid rgba(255,205,205,0.42);border-radius:14px;padding:10px 12px;">
             <div style="font-size:0.72rem;font-weight:600;opacity:0.96;">⚠️ ผิดปกติ</div>
@@ -2536,9 +2548,11 @@ function renderBrowseView(cat, isLoading) {
       });
     }
     if (state.statusFilter === 'normal') {
-      list = list.filter((r) => String(r.Status || '').trim() === 'ปกติ');
+      list = list.filter((r) => !isRecordFixed(r) && String(r.Status || '').trim() === 'ปกติ');
     } else if (state.statusFilter === 'abnormal') {
-      list = list.filter((r) => String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+      list = list.filter((r) => !isRecordFixed(r) && String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+    } else if (state.statusFilter === 'fixed') {
+      list = list.filter((r) => isRecordFixed(r));
     }
     list.sort((a, b) => {
       const cmp = String(a.InspectDate || '').localeCompare(String(b.InspectDate || '')) || String(a.Title || '').localeCompare(String(b.Title || ''));
@@ -2550,9 +2564,9 @@ function renderBrowseView(cat, isLoading) {
     if (list.length === 0) {
       listContentHtml = `
         <div class="empty-state">
-          <div style="font-size:2.4rem;">📋</div>
-          <h3>ยังไม่มีรายการที่ตรวจแล้วในเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}</h3>
-          <p>สลับไปแท็บ <strong>ยังไม่ตรวจ</strong> เพื่อเลือกอุปกรณ์และกดตรวจได้ทันที</p>
+          <div style="font-size:2.4rem;">${state.statusFilter === 'fixed' ? '🛠️' : '📋'}</div>
+          <h3>${state.statusFilter === 'fixed' ? `ยังไม่มีรายการที่แก้ไขเสร็จในเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}` : `ยังไม่มีรายการที่ตรวจแล้วในเดือน ${escapeHtml(formatThaiMonth(state.selectedMonth))}`}</h3>
+          <p>${state.statusFilter === 'fixed' ? 'เมื่ออัปโหลด <strong>รูปถ่ายหลังแก้ไขเสร็จ</strong> หรือเลือกสถานะ <strong>แก้ไขเสร็จ</strong> รายการจะย้ายมาอยู่ในกลุ่มนี้อัตโนมัติ' : 'สลับไปแท็บ <strong>ยังไม่ตรวจ</strong> เพื่อเลือกอุปกรณ์และกดตรวจได้ทันที'}</p>
         </div>
       `;
     } else {
@@ -2560,8 +2574,10 @@ function renderBrowseView(cat, isLoading) {
         <div class="record-list">
           ${sliced
             .map((item) => {
-              const thumb = item.PhotoEqiupment
-                ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
+              const effectiveSt = getEffectiveStatus(item);
+              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment;
+              const thumb = thumbPhoto
+                ? `<img src="${escapeHtml(thumbPhoto)}" alt="รูปอุปกรณ์" loading="lazy" />`
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
                 <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
@@ -2570,12 +2586,13 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-title">
                       <span>${escapeHtml(item.Title)}</span>
                       ${getPlantBadgeHtml(item.Plant)}
-                      ${getStatusBadgeHtml(item.Status)}
+                      ${getStatusBadgeHtml(effectiveSt)}
                     </div>
                     <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
+                      ${item.PhotoAfterRepair ? ' • 📷 รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -2603,9 +2620,11 @@ function renderBrowseView(cat, isLoading) {
       });
     }
     if (state.statusFilter === 'normal') {
-      list = list.filter((r) => String(r.Status || '').trim() === 'ปกติ');
+      list = list.filter((r) => !isRecordFixed(r) && String(r.Status || '').trim() === 'ปกติ');
     } else if (state.statusFilter === 'abnormal') {
-      list = list.filter((r) => String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+      list = list.filter((r) => !isRecordFixed(r) && String(r.Status || '').trim() && String(r.Status || '').trim() !== 'ปกติ');
+    } else if (state.statusFilter === 'fixed') {
+      list = list.filter((r) => isRecordFixed(r));
     }
     list.sort((a, b) => {
       const cmp = String(a.InspectDate || a.UpdatedAt || '').localeCompare(String(b.InspectDate || b.UpdatedAt || ''))
@@ -2618,9 +2637,9 @@ function renderBrowseView(cat, isLoading) {
     if (list.length === 0) {
       listContentHtml = `
         <div class="empty-state">
-          <div style="font-size:2.4rem;">📜</div>
-          <h3>ยังไม่มีประวัติการตรวจในหมวดนี้</h3>
-          <p>กดปุ่ม <strong>+ บันทึกตรวจใหม่</strong> ด้านบนเพื่อเริ่มบันทึก</p>
+          <div style="font-size:2.4rem;">${state.statusFilter === 'fixed' ? '🛠️' : '📜'}</div>
+          <h3>${state.statusFilter === 'fixed' ? 'ยังไม่มีรายการที่แก้ไขเสร็จในหมวดนี้' : 'ยังไม่มีประวัติการตรวจในหมวดนี้'}</h3>
+          <p>${state.statusFilter === 'fixed' ? 'เมื่ออัปโหลด <strong>รูปถ่ายหลังแก้ไขเสร็จ</strong> หรือเลือกสถานะ <strong>แก้ไขเสร็จ</strong> รายการจะย้ายมาอยู่ในกลุ่มนี้อัตโนมัติ' : 'กดปุ่ม <strong>+ บันทึกตรวจใหม่</strong> ด้านบนเพื่อเริ่มบันทึก'}</p>
         </div>
       `;
     } else {
@@ -2628,8 +2647,10 @@ function renderBrowseView(cat, isLoading) {
         <div class="record-list">
           ${sliced
             .map((item) => {
-              const thumb = item.PhotoEqiupment
-                ? `<img src="${escapeHtml(item.PhotoEqiupment)}" alt="รูปอุปกรณ์" loading="lazy" />`
+              const effectiveSt = getEffectiveStatus(item);
+              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment;
+              const thumb = thumbPhoto
+                ? `<img src="${escapeHtml(thumbPhoto)}" alt="รูปอุปกรณ์" loading="lazy" />`
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
                 <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
@@ -2638,12 +2659,13 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-title">
                       <span>${escapeHtml(item.Title || '(ไม่ระบุรหัส)')}</span>
                       ${getPlantBadgeHtml(resolveRecPlant(item))}
-                      ${getStatusBadgeHtml(item.Status)}
+                      ${getStatusBadgeHtml(effectiveSt)}
                     </div>
                     <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
+                      ${item.PhotoAfterRepair ? ' • 📷 รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -2664,16 +2686,21 @@ function renderBrowseView(cat, isLoading) {
   }
 
   const emTypesLabel = (cat.masterEmTypes || []).filter((t) => t.startsWith('EM')).join(', ');
+  const catFixedCount = st.fixedCount || 0;
   let catRepairCount = 0;
   let catFaultCount = 0;
   st.checkedItems.forEach((item) => {
+    if (isRecordFixed(item)) return;
     const s = String(item.Status || '').trim();
     if (s && s !== 'ปกติ') {
       if (s.includes('ซ่อม')) catRepairCount += 1;
       else catFaultCount += 1;
     }
   });
-  const catNormalCount = Math.max(0, st.checkedCount - catRepairCount - catFaultCount);
+  const catNormalCount = Math.max(0, st.checkedCount - catRepairCount - catFaultCount - catFixedCount);
+  const fixedPillCount = state.browseTab === 'history'
+    ? filteredHistoryRecords.filter((r) => isRecordFixed(r)).length
+    : catFixedCount;
 
   const contentHtml = `
     <!-- Plant Filter Bar (KSP / KPPP) -->
@@ -2697,6 +2724,7 @@ function renderBrowseView(cat, isLoading) {
           <span class="mp-pill ok">✅ อุปกรณ์ปกติ ${catNormalCount.toLocaleString()}</span>
           <span class="mp-pill warn">🔧 อยู่ระหว่างซ่อมแซม ${catRepairCount.toLocaleString()}</span>
           <span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ พบผิดปกติ ${catFaultCount.toLocaleString()}</span>
+          <span class="mp-pill fixed">🛠️ แก้ไขเสร็จ ${catFixedCount.toLocaleString()}</span>
         </div>
       </div>
       <div class="emerald-bar-track">
@@ -2743,6 +2771,7 @@ function renderBrowseView(cat, isLoading) {
                 <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด</button>
                 <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
                 <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
+                <button class="filter-pill filter-pill-fixed ${state.statusFilter === 'fixed' ? 'active' : ''}" data-filter="fixed">🛠️ แก้ไขเสร็จ${fixedPillCount > 0 ? ` (${fixedPillCount})` : ''}</button>
               </div>`
         }
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
@@ -2939,7 +2968,7 @@ async function renderDetailScreen(catId, recordId) {
       if (f.type === 'section') {
         return `<div class="detail-section-banner">${escapeHtml(f.label)}</div>`;
       }
-      const val = record[f.key];
+      const val = f.type === 'status' ? getEffectiveStatus(record) : record[f.key];
       let renderedVal = escapeHtml(val || '-');
       if (f.type === 'status' || f.type === 'check' || f.type === 'passfail') {
         renderedVal = val ? getStatusBadgeHtml(val) : '<span style="color:var(--text-muted);">-</span>';
@@ -2999,7 +3028,7 @@ async function renderDetailScreen(catId, recordId) {
           ${record.InspectorName ? ` • 👤 ${escapeHtml(record.InspectorName)}` : ''}
         </div>
       </div>
-      <div>${getStatusBadgeHtml(record.Status)}</div>
+      <div>${getStatusBadgeHtml(getEffectiveStatus(record))}</div>
     </div>
 
     ${photosHtml}
@@ -3107,6 +3136,9 @@ async function renderFormScreen(catId, mode, recordId = null) {
       return navigate(`#/cat/${cat.id}`);
     }
     initialData = { ...record };
+    if (isRecordFixed(initialData)) {
+      initialData.Status = 'แก้ไขเสร็จ';
+    }
   } else {
     initialData = {
       InspectDate: getDefaultInspectDateForMonth(state.selectedMonth),
@@ -3167,7 +3199,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
       return `
         <div class="field-group" data-field-group="${escapeHtml(f.key)}">
           <label class="field-label">${escapeHtml(f.label)} ${star}</label>
-          <div class="check-pills">
+          <div class="check-pills check-pills-4">
             ${STATUS_CHOICES.map((opt) => {
               const selClass =
                 val === opt
@@ -3175,6 +3207,8 @@ async function renderFormScreen(catId, mode, recordId = null) {
                     ? 'selected-normal'
                     : opt === 'ผิดปกติ'
                     ? 'selected-abnormal'
+                    : opt === 'แก้ไขเสร็จ'
+                    ? 'selected-fixed'
                     : 'selected-repair'
                   : '';
               return `<button type="button" class="check-pill ${selClass}" data-status-key="${escapeHtml(f.key)}" data-status-val="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`;
@@ -3389,9 +3423,17 @@ async function renderFormScreen(catId, mode, recordId = null) {
     appEl.querySelectorAll('[data-status-key]').forEach((btn) => {
       const k = btn.dataset.statusKey;
       const v = btn.dataset.statusVal;
-      btn.classList.remove('selected-normal', 'selected-abnormal', 'selected-repair');
+      btn.classList.remove('selected-normal', 'selected-abnormal', 'selected-repair', 'selected-fixed');
       if (formValues[k] === v) {
-        btn.classList.add(v === 'ปกติ' ? 'selected-normal' : v === 'ผิดปกติ' ? 'selected-abnormal' : 'selected-repair');
+        btn.classList.add(
+          v === 'ปกติ'
+            ? 'selected-normal'
+            : v === 'ผิดปกติ'
+            ? 'selected-abnormal'
+            : v === 'แก้ไขเสร็จ'
+            ? 'selected-fixed'
+            : 'selected-repair'
+        );
       }
     });
   }
@@ -3467,8 +3509,14 @@ async function renderFormScreen(catId, mode, recordId = null) {
         showToast('กำลังย่อขนาดรูปภาพ...', 'info');
         const compressed = await compressImageFile(file, 800, 0.72);
         formValues[fieldKey] = compressed;
+        if (isAfterRepair) {
+          formValues.Status = 'แก้ไขเสร็จ';
+          syncChecklistUi();
+          showToast('แนบรูปหลังแก้ไขเสร็จแล้ว — เปลี่ยนสถานะเป็น "แก้ไขเสร็จ" อัตโนมัติ', 'success');
+        } else {
+          showToast('แนบรูปภาพเรียบร้อยแล้ว', 'success');
+        }
         bindPhotoBox(fieldKey);
-        showToast('แนบรูปภาพเรียบร้อยแล้ว', 'success');
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -3508,6 +3556,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
         const el = document.getElementById(fieldId(f.key));
         if (el) el.focus();
         return;
+      }
+    }
+
+    if (String(formValues.PhotoAfterRepair || '').trim()) {
+      const curSt = String(formValues.Status || '').trim();
+      if (!curSt || curSt === 'ผิดปกติ' || curSt === 'อยู่ระหว่างซ่อมแซม') {
+        formValues.Status = 'แก้ไขเสร็จ';
       }
     }
 

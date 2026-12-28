@@ -683,9 +683,15 @@ html {
 
 .kpi-mini-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
   padding-top: 4px;
+}
+
+@media (max-width: 1120px) {
+  .kpi-mini-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .mini-stat {
@@ -714,6 +720,12 @@ html {
   border-left: 4px solid var(--coral-500);
 }
 
+.mini-stat.stat-fixed {
+  background: #e0f2fe;
+  border-color: rgba(2, 132, 199, 0.24);
+  border-left: 4px solid #0284c7;
+}
+
 .mini-stat-label {
   font-size: 0.76rem;
   font-weight: 600;
@@ -729,6 +741,7 @@ html {
 
 .mini-stat-val.emerald { color: var(--emerald-700); }
 .mini-stat-val.coral { color: var(--coral-600); }
+.mini-stat-val.sky { color: #0369a1; }
 
 /* Compact Right Emerald Status Widget (shrunk per user request) */
 .emerald-hero-card {
@@ -1351,6 +1364,19 @@ html {
   box-shadow: 0 4px 10px rgba(21, 152, 98, 0.22);
 }
 
+.filter-pill.filter-pill-fixed {
+  border-color: rgba(2, 132, 199, 0.35);
+  color: #0369a1;
+  background: #f0f9ff;
+}
+
+.filter-pill.filter-pill-fixed.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.25);
+}
+
 .record-list {
   display: flex;
   flex-direction: column;
@@ -1452,6 +1478,11 @@ html {
 .status-badge.repair {
   background: var(--amber-100);
   color: #92400e;
+}
+
+.status-badge.fixed {
+  background: #e0f2fe;
+  color: #0369a1;
 }
 
 .status-badge.neutral {
@@ -1649,6 +1680,16 @@ html {
   gap: 8px;
 }
 
+.check-pills.check-pills-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 560px) {
+  .check-pills.check-pills-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .check-pill {
   padding: 10px 8px;
   border-radius: var(--radius-md);
@@ -1681,6 +1722,13 @@ html {
   background: var(--amber-500);
   border-color: var(--amber-500);
   color: #ffffff;
+}
+
+.check-pill.selected-fixed {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(2, 132, 199, 0.24);
 }
 
 .check-pill.selected-na {
@@ -1933,6 +1981,11 @@ html {
 .mp-pill.ok {
   background: #ffffff;
   color: var(--emerald-900);
+}
+
+.mp-pill.fixed {
+  background: #e0f2fe;
+  color: #0369a1;
 }
 
 .view-tabs {
@@ -2445,6 +2498,7 @@ html {
   }
 
   .kpi-mini-stats {
+    grid-template-columns: repeat(2, 1fr);
     gap: 8px;
     padding-top: 2px;
   }

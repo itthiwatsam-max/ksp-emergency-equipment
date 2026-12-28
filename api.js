@@ -220,6 +220,19 @@ export function extractYearMonth(dateVal) {
   return '';
 }
 
+export function isRecordFixed(rec) {
+  if (!rec) return false;
+  const status = String(rec.Status || '').trim();
+  const afterPhoto = String(rec.PhotoAfterRepair || (rec.record && rec.record.PhotoAfterRepair) || '').trim();
+  return status === 'แก้ไขเสร็จ' || Boolean(afterPhoto);
+}
+
+export function getEffectiveStatus(rec) {
+  if (!rec) return 'ปกติ';
+  if (isRecordFixed(rec)) return 'แก้ไขเสร็จ';
+  return String(rec.Status || '').trim() || 'ปกติ';
+}
+
 export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList, plantFilter = 'all') {
   const normPlant = plantFilter === 'KSP' || plantFilter === 'KPPP' ? plantFilter : 'all';
   const allCatMaster = (masterList || []).filter((m) => matchesCategoryEmType(cat, m.EmType));
@@ -278,8 +291,9 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
         Plant: itemPlant,
         InspectDate: matchedRec.InspectDate || '',
         InspectorName: matchedRec.InspectorName || '',
-        Status: matchedRec.Status || 'ปกติ',
-        PhotoEqiupment: matchedRec.PhotoEqiupment || ''
+        Status: getEffectiveStatus(matchedRec),
+        PhotoEqiupment: matchedRec.PhotoEqiupment || '',
+        PhotoAfterRepair: matchedRec.PhotoAfterRepair || ''
       });
     } else {
       uncheckedItems.push({
@@ -312,8 +326,9 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
       Plant: recPlant,
       InspectDate: rec.InspectDate || '',
       InspectorName: rec.InspectorName || '',
-      Status: rec.Status || 'ปกติ',
-      PhotoEqiupment: rec.PhotoEqiupment || ''
+      Status: getEffectiveStatus(rec),
+      PhotoEqiupment: rec.PhotoEqiupment || '',
+      PhotoAfterRepair: rec.PhotoAfterRepair || ''
     });
   });
 
@@ -325,8 +340,9 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     ? Math.round((completedMaster / masterItems.length) * 100)
     : checkedCount > 0 ? 100 : 0;
 
-  const abnormalCount = checkedItems.filter((c) => c.Status && c.Status !== 'ปกติ').length;
-  const normalCount = checkedCount - abnormalCount;
+  const fixedCount = checkedItems.filter((c) => isRecordFixed(c)).length;
+  const abnormalCount = checkedItems.filter((c) => !isRecordFixed(c) && c.Status && c.Status !== 'ปกติ').length;
+  const normalCount = Math.max(0, checkedCount - abnormalCount - fixedCount);
 
   return {
     masterItems,
@@ -338,6 +354,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     checkedCount,
     uncheckedCount,
     normalCount,
+    fixedCount,
     abnormalCount,
     progressPct
   };
@@ -578,7 +595,7 @@ export async function getSummaryCounts() {
     const summary = {};
     CATEGORIES.forEach((cat) => {
       const rows = db[cat.sheetName] || [];
-      const abnormal = rows.filter((r) => r.Status && r.Status !== 'ปกติ').length;
+      const abnormal = rows.filter((r) => !isRecordFixed(r) && r.Status && r.Status !== 'ปกติ').length;
       summary[cat.sheetName] = { total: rows.length, abnormal };
     });
     return summary;
