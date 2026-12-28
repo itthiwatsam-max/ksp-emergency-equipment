@@ -93,6 +93,17 @@ var SHEET_SCHEMAS = {
     'การทำงาน_Jockey_pump', 'Jockey_เริ่ม_psi', 'Jockey_หยุด_psi',
     'ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน', 'สภาพถังน้ำดับเพลิง_ทุก6เดือน', 'เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี',
     'Status', 'Remark', 'InspectorName', 'ApproverName', 'ApprovedDate', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
+  ],
+  'Deluge Valve': [
+    'ID', 'Title', 'Location', 'InspectDate', 'InspectionCycle', 'GPS_location',
+    'System_pressure_psi', 'System_pressure_status', 'Supply_pressure_psi', 'Supply_pressure_status',
+    'วาล์วเมนควบคุม_Control_valve', 'วาล์วสปริงเกอร์', 'สิ่งกีดขวางอุปกรณ์', 'ความสะอาดของอุปกรณ์',
+    'โครงสร้างของท่อ_วาล์ว', 'หัวกระจายน้ำดับเพลิง_Sprinkler', 'Sprinkler_Remark', 'วิธีการใช้', 'ป้ายสถานะวาล์ว',
+    'กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull', 'ทำการรีเซตระบบและวาล์ว', 'Main_Drain_Test', 'Alarm_Test',
+    'Water_Level_Test', 'Partial_Operational_Trip_Test', 'Full_Operational_Trip_Test',
+    'Fault_Description', 'Fault_Location', 'Fault_Resolution',
+    'Status', 'Remark', 'InspectorName', 'VerifierName', 'VerifiedDate', 'ApproverName', 'ApprovedDate',
+    'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
   ]
 };
 
@@ -232,9 +243,14 @@ function getHeaders_(sheet) {
   });
 }
 
-function ensureSchemaHeaders_(sheet, sheetName) {
-  var schema = SHEET_SCHEMAS[sheetName];
-  if (!schema || !schema.length) return getHeaders_(sheet);
+function ensureSchemaHeaders_(sheet, sheetName, extraKeys) {
+  var schema = (SHEET_SCHEMAS[sheetName] || []).slice();
+  if (Array.isArray(extraKeys)) {
+    extraKeys.forEach(function(k) {
+      if (k && schema.indexOf(k) < 0) schema.push(k);
+    });
+  }
+  if (!schema.length) return getHeaders_(sheet);
   var existing = getHeaders_(sheet);
   var missing = schema.filter(function(col) { return existing.indexOf(col) < 0; });
   if (missing.length > 0) {
@@ -330,7 +346,7 @@ function saveBase64ToDrive_(sheetName, prefix, dataUrl) {
 
 function createRow_(sheetName, rawData) {
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = ensureSchemaHeaders_(sheet, sheetName);
+  var headers = ensureSchemaHeaders_(sheet, sheetName, Object.keys(rawData || {}));
   var data = processPhotos_(sheetName, rawData);
 
   // Generate next numeric ID
@@ -363,7 +379,11 @@ function createRow_(sheetName, rawData) {
 function batchCreateRows_(sheetName, rawRows) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = ensureSchemaHeaders_(sheet, sheetName);
+  var extraKeyMap = {};
+  rawRows.forEach(function(r) {
+    Object.keys(r || {}).forEach(function(k) { extraKeyMap[k] = true; });
+  });
+  var headers = ensureSchemaHeaders_(sheet, sheetName, Object.keys(extraKeyMap));
 
   var nextId = 1;
   var lastRow = sheet.getLastRow();
@@ -400,7 +420,7 @@ function batchCreateRows_(sheetName, rawRows) {
 
 function updateRow_(sheetName, id, rawData) {
   var sheet = getOrCreateSheet_(sheetName);
-  var headers = ensureSchemaHeaders_(sheet, sheetName);
+  var headers = ensureSchemaHeaders_(sheet, sheetName, Object.keys(rawData || {}));
   var lastRow = sheet.getLastRow();
   if (lastRow <= 1) throw new Error('Record not found');
 

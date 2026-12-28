@@ -3,6 +3,7 @@ import {
   CATEGORIES,
   CHECK_CHOICES,
   PASS_FAIL_CHOICES,
+  CYCLE_CHOICES,
   STATUS_CHOICES,
   MASTER_SHEET,
   getCategoryById,
@@ -680,7 +681,806 @@ function formatThaiShortDate(dateStr) {
   return `${parseInt(m[3], 10)} / ${parseInt(m[2], 10)} / ${beShort}`;
 }
 
+function formatThaiSlashDate(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return dateStr || '';
+  const beShort = String(parseInt(m[1], 10) + 543).slice(-2);
+  return `${parseInt(m[3], 10)}/${parseInt(m[2], 10)}/${beShort}`;
+}
+
+function printDelugeValvePdf(cat, records) {
+  const list = Array.isArray(records) && records.length ? records : [{}];
+  const logoUrl = new URL('./images/ksp-spoon-logo.png', window.location.href).href;
+  const diagramUrl = new URL('./images/deluge-valve-diagram.png', window.location.href).href;
+
+  const chkOk = (val) => (String(val || '').trim() === 'ปกติ' || String(val || '').trim() === 'ผ่าน' ? '<span class="dv-tick">✓</span>' : '');
+  const chkNg = (val) => (String(val || '').trim() === 'ผิดปกติ' || String(val || '').trim() === 'ไม่ผ่าน' ? '<span class="dv-cross">✗</span>' : '');
+
+  const pagesHtml = list
+    .map((rec, idx) => {
+      const areaLabel = rec.Location || rec.Title || `Deluge valve No.${idx + 1}`;
+      const inspDateStr = formatThaiSlashDate(rec.InspectDate || getTodayIso());
+      const verDateStr = formatThaiSlashDate(rec.VerifiedDate || rec.InspectDate || getTodayIso());
+      const appDateStr = formatThaiSlashDate(rec.ApprovedDate || rec.InspectDate || getTodayIso());
+      const cycle = String(rec.InspectionCycle || 'รายปี').trim();
+      const inspectorName = rec.InspectorName || 'นาย อภิสิทธิ์ เลิศศิริ';
+      const verifierName = rec.VerifierName || 'นาย อิทธิวัฒน์ สามแท่น';
+      const approverName = rec.ApproverName || 'นาย มิตรภาพ มีคุณ';
+      const sysPsi = rec.System_pressure_psi !== undefined && rec.System_pressure_psi !== '' ? rec.System_pressure_psi : '........';
+      const supPsi = rec.Supply_pressure_psi !== undefined && rec.Supply_pressure_psi !== '' ? rec.Supply_pressure_psi : '........';
+
+      const cycleBoxes = CYCLE_CHOICES.map((c) => {
+        const checked = cycle === c;
+        return `<span class="dv-cycle-opt" data-dv-cycle="${escapeHtml(c)}"><span class="dv-box">${checked ? '☑' : '☐'}</span> ${escapeHtml(c)}</span>`;
+      }).join('');
+
+      return `
+        <div class="dv-page" data-page-index="${idx}">
+          <div class="dv-top-title">
+            <img src="${escapeHtml(logoUrl)}" alt="KSP Spoon Brand" class="dv-logo" />
+            <h1>บันทึกการทดสอบระบบดับเพลิง Deluge Valve สำหรับระบบท่อเปิด</h1>
+            <div class="dv-page-num">${list.length > 1 ? `Page ${idx + 1} / ${list.length}` : ''}</div>
+          </div>
+
+          <div class="dv-meta-row">
+            <div class="dv-meta-left">
+              <span>พื้นที่ :</span>
+              <span class="dv-line-val" contenteditable="true">${escapeHtml(areaLabel)}</span>
+            </div>
+            <div class="dv-meta-right">
+              <span>วันที่ :</span>
+              <span class="dv-line-val" contenteditable="true">${escapeHtml(inspDateStr)}</span>
+            </div>
+          </div>
+
+          <div class="dv-cycle-row">
+            <strong style="margin-right:8px;">รอบการตรวจเช็ค :</strong>
+            ${cycleBoxes}
+          </div>
+
+          <div class="dv-columns">
+            <!-- LEFT COLUMN: PART 1 + SIGNATURES -->
+            <div class="dv-col-left">
+              <div class="dv-sec-head"><span class="dv-num-circle">1</span> รายการตรวจสอบ (Inspection)</div>
+              <table class="dv-table">
+                <thead>
+                  <tr>
+                    <th style="width:28px;">No.</th>
+                    <th>รายการ</th>
+                    <th style="width:36px;">ปกติ</th>
+                    <th style="width:42px;">ไม่ปกติ</th>
+                    <th style="width:94px;">หมายเหตุ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="center">1</td>
+                    <td>
+                      <div>การทำงานของระบบ Deluge Valve</div>
+                      <div class="dv-sub-psi">- System pressure <span class="dv-inline-val" contenteditable="true">${escapeHtml(sysPsi)}</span> psi</div>
+                      <div class="dv-sub-psi">- Supply pressure <span class="dv-inline-val" contenteditable="true">${escapeHtml(supPsi)}</span> psi</div>
+                    </td>
+                    <td class="center">
+                      <div class="dv-psi-mark">&nbsp;</div>
+                      <div class="dv-psi-mark">${chkOk(rec.System_pressure_status || 'ปกติ')}</div>
+                      <div class="dv-psi-mark">${chkOk(rec.Supply_pressure_status || 'ปกติ')}</div>
+                    </td>
+                    <td class="center">
+                      <div class="dv-psi-mark">&nbsp;</div>
+                      <div class="dv-psi-mark">${chkNg(rec.System_pressure_status)}</div>
+                      <div class="dv-psi-mark">${chkNg(rec.Supply_pressure_status)}</div>
+                    </td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">2</td>
+                    <td>
+                      <div>วาล์วเมนควบคุม Control valve (ปกติเปิด)</div>
+                      <div class="dv-sub">- ตรวจสภาพการทำงาน(หมุนได้สะดวก มีน้ำมันหล่อลื่น/ไม่ฝืด/ไม่เป็นสนิม/มีป้ายบ่งชี้สถานะติด)</div>
+                    </td>
+                    <td class="center">${chkOk(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
+                    <td class="center">${chkNg(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">3</td>
+                    <td>
+                      <div>วาล์วสปริงเกอร์ (ปกติเปิด)</div>
+                      <div class="dv-sub">- ตรวจสภาพการทำงาน(หมุนได้สะดวก มีน้ำมันหล่อลื่น/ไม่ฝืด/ไม่เป็นสนิม/มีป้ายบ่งชี้สถานะติด)</div>
+                    </td>
+                    <td class="center">${chkOk(rec['วาล์วสปริงเกอร์'])}</td>
+                    <td class="center">${chkNg(rec['วาล์วสปริงเกอร์'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">4</td>
+                    <td>สิ่งกีดขวางอุปกรณ์ระบบ Deluge Valve</td>
+                    <td class="center">${chkOk(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
+                    <td class="center">${chkNg(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">5</td>
+                    <td>ความสะอาดของอุปกรณ์ระบบ Deluge Valve</td>
+                    <td class="center">${chkOk(rec['ความสะอาดของอุปกรณ์'])}</td>
+                    <td class="center">${chkNg(rec['ความสะอาดของอุปกรณ์'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">6</td>
+                    <td>
+                      <div>โครงสร้างของท่อ วาล์ว</div>
+                      <div class="dv-sub">- ท่อไม่ผุกร่อนเป็นสนิม</div>
+                    </td>
+                    <td class="center">${chkOk(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
+                    <td class="center">${chkNg(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">7</td>
+                    <td>
+                      <div>หัวกระจายน้ำดับเพลิง (Sprinkler)</div>
+                      <div class="dv-sub">- ตรวจสภาพของหัว ไม่มีการรั่ว</div>
+                    </td>
+                    <td class="center">${chkOk(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
+                    <td class="center">${chkNg(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
+                    <td class="dv-rmk-cell" contenteditable="true">${escapeHtml(rec.Sprinkler_Remark || '')}</td>
+                  </tr>
+                  <tr>
+                    <td class="center">8</td>
+                    <td>
+                      <div>วิธีการใช้</div>
+                      <div class="dv-sub">- ข้อความชัดเจน/ไม่หลุดร่อน</div>
+                    </td>
+                    <td class="center">${chkOk(rec['วิธีการใช้'])}</td>
+                    <td class="center">${chkNg(rec['วิธีการใช้'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">9</td>
+                    <td>
+                      <div>ป้ายสถานะวาล์ว</div>
+                      <div class="dv-sub">- ไม่หลุดล่อน/ข้อความชัดเจน</div>
+                    </td>
+                    <td class="center">${chkOk(rec['ป้ายสถานะวาล์ว'])}</td>
+                    <td class="center">${chkNg(rec['ป้ายสถานะวาล์ว'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div class="dv-sig-grid">
+                <div class="dv-sig-col">
+                  <div class="dv-sig-head">Inspection</div>
+                  <div class="dv-sig-line">
+                    <span>Checked by:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-signer-name="inspection" data-sync-field="signer_inspection">${escapeHtml(inspectorName)}</span>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Signature:</span>
+                    <div class="sig-pad-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดรูปลายเซ็น (ใช้ทุกหน้า)">
+                      <span class="sig-placeholder">${idx === 0 ? 'แตะเพื่อเซ็นชื่อ' : 'ซิงก์หน้าแรก'}</span>
+                    </div>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Date:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-sync-field="date_inspection">${escapeHtml(inspDateStr)}</span>
+                  </div>
+                </div>
+
+                <div class="dv-sig-col">
+                  <div class="dv-sig-head">Verify</div>
+                  <div class="dv-sig-line">
+                    <span>Verified by:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-signer-name="verify" data-sync-field="signer_verify">${escapeHtml(verifierName)}</span>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Signature:</span>
+                    <div class="sig-pad-slot" data-sig-slot="verify" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดรูปลายเซ็น (ใช้ทุกหน้า)">
+                      <span class="sig-placeholder">${idx === 0 ? 'แตะเพื่อเซ็นชื่อ' : 'ซิงก์หน้าแรก'}</span>
+                    </div>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Date:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-sync-field="date_verify">${escapeHtml(verDateStr)}</span>
+                  </div>
+                </div>
+
+                <div class="dv-sig-col">
+                  <div class="dv-sig-head">Approval</div>
+                  <div class="dv-sig-line">
+                    <span>Approved by:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-signer-name="approval" data-sync-field="signer_approval">${escapeHtml(approverName)}</span>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Signature:</span>
+                    <div class="sig-pad-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อหรืออัปโหลดรูปลายเซ็น (ใช้ทุกหน้า)">
+                      <span class="sig-placeholder">${idx === 0 ? 'แตะเพื่อเซ็นชื่อ' : 'ซิงก์หน้าแรก'}</span>
+                    </div>
+                  </div>
+                  <div class="dv-sig-line">
+                    <span>Date:</span>
+                    <span class="dv-sig-input" contenteditable="true" data-sync-field="date_approval">${escapeHtml(appDateStr)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN: PART 2 + DV-5A DIAGRAM -->
+            <div class="dv-col-right">
+              <div class="dv-sec-head"><span class="dv-num-circle">2</span> รายการทดสอบ (Test)</div>
+              <table class="dv-table">
+                <thead>
+                  <tr>
+                    <th style="width:28px;">No.</th>
+                    <th>รายการ</th>
+                    <th style="width:36px;">ปกติ</th>
+                    <th style="width:42px;">ไม่ปกติ</th>
+                    <th style="width:86px;">หมายเหตุ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="center">1</td>
+                    <td>กดปุ่มแจ้งเหตุเพลิงไหม้ (Manual pull)</td>
+                    <td class="center">${chkOk(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
+                    <td class="center">${chkNg(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">2</td>
+                    <td>ทำการรีเซตระบบ และวาล์ว</td>
+                    <td class="center">${chkOk(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
+                    <td class="center">${chkNg(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">3</td>
+                    <td>ทำการทดสอบ Main Drain Test (D)</td>
+                    <td class="center">${chkOk(rec.Main_Drain_Test)}</td>
+                    <td class="center">${chkNg(rec.Main_Drain_Test)}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">4</td>
+                    <td>ทำการทดสอบ Alarm Test (G)</td>
+                    <td class="center">${chkOk(rec.Alarm_Test)}</td>
+                    <td class="center">${chkNg(rec.Alarm_Test)}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">5</td>
+                    <td>ทำการทดสอบ Water Level (E)</td>
+                    <td class="center">${chkOk(rec.Water_Level_Test)}</td>
+                    <td class="center">${chkNg(rec.Water_Level_Test)}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">6</td>
+                    <td>ทำการทดสอบ Partial Operational Trip Test (B 1-2%+D)</td>
+                    <td class="center">${chkOk(rec.Partial_Operational_Trip_Test)}</td>
+                    <td class="center">${chkNg(rec.Partial_Operational_Trip_Test)}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center">7</td>
+                    <td>ทำการทดสอบ Full Operational Trip Test</td>
+                    <td class="center">${chkOk(rec.Full_Operational_Trip_Test)}</td>
+                    <td class="center">${chkNg(rec.Full_Operational_Trip_Test)}</td>
+                    <td contenteditable="true"></td>
+                  </tr>
+                  <tr>
+                    <td class="center" style="vertical-align:top;">8</td>
+                    <td colspan="4" class="dv-fault-cell">
+                      <div style="font-weight:700;">ตรวจสอบหาข้อผิดพลาดและแก้ปัญหา</div>
+                      <div class="dv-fault-line"><strong>8.1 ลักษณะปัญหาที่เจอ :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Description || '')}</span></div>
+                      <div class="dv-fault-line"><strong>8.2 ตำแหน่งของข้อผิดพลาด :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Location || '')}</span></div>
+                      <div class="dv-fault-line"><strong>8.3 การแก้ไขปัญหา :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Resolution || '')}</span></div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div class="dv-diagram-box">
+                <img src="${escapeHtml(diagramUrl)}" alt="FIGURE 16 DV-5A VALVE DELUGE WET PILOT ACTUATION TRIM" />
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const extraHead = `
+    <style>
+      .dv-page {
+        width: 279mm;
+        min-height: 193mm;
+        background: #ffffff;
+        margin: 0 auto 16px;
+        padding: 7mm 9mm;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+        display: flex;
+        flex-direction: column;
+        color: #111827;
+        font-size: 11px;
+        line-height: 1.25;
+        page-break-after: always;
+        break-after: page;
+      }
+      .dv-page:last-of-type { page-break-after: auto; break-after: auto; }
+      .dv-top-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 3px;
+      }
+      .dv-logo {
+        width: 34px;
+        height: 44px;
+        object-fit: contain;
+        flex-shrink: 0;
+      }
+      .dv-top-title h1 {
+        margin: 0;
+        flex: 1;
+        text-align: center;
+        font-size: 16.5px;
+        font-weight: 700;
+        color: #000;
+      }
+      .dv-page-num {
+        width: 72px;
+        text-align: right;
+        font-size: 10.5px;
+        color: #475569;
+      }
+      .dv-meta-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 4px;
+      }
+      .dv-meta-left, .dv-meta-right {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      .dv-line-val {
+        display: inline-block;
+        min-width: 150px;
+        border-bottom: 1px dotted #111827;
+        padding: 0 6px 1px;
+        color: #1d4ed8;
+        font-weight: 600;
+      }
+      .dv-meta-right .dv-line-val { min-width: 110px; text-align: center; }
+      .dv-cycle-row {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 11.5px;
+        margin-bottom: 6px;
+      }
+      .dv-cycle-opt {
+        cursor: pointer;
+        user-select: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .dv-box { font-size: 13.5px; color: #1d4ed8; }
+      .dv-columns {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        flex: 1;
+        align-items: stretch;
+      }
+      .dv-col-left, .dv-col-right {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .dv-sec-head {
+        font-size: 11.5px;
+        font-weight: 700;
+        margin-bottom: 4px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .dv-num-circle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #111827;
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 700;
+      }
+      .dv-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 0 !important;
+        font-size: 10.8px;
+        border: 1.4px solid #000;
+      }
+      .dv-table th, .dv-table td {
+        border: 1px solid #000;
+        padding: 3.5px 5px;
+        vertical-align: middle;
+      }
+      .dv-table th {
+        background: #ffffff !important;
+        color: #000;
+        font-weight: 700;
+        text-align: center;
+      }
+      .dv-sub {
+        font-size: 9.6px;
+        color: #334155;
+        margin-top: 1px;
+      }
+      .dv-sub-psi {
+        font-size: 10.4px;
+        margin-top: 2px;
+      }
+      .dv-inline-val {
+        display: inline-block;
+        min-width: 44px;
+        text-align: center;
+        border-bottom: 1px dotted #000;
+        color: #1d4ed8;
+        font-weight: 700;
+        padding: 0 3px;
+      }
+      .dv-psi-mark { height: 15px; line-height: 15px; }
+      .dv-tick { color: #1d4ed8; font-weight: 700; font-size: 13px; }
+      .dv-cross { color: #dc2626; font-weight: 700; font-size: 13px; }
+      .dv-rmk-cell { color: #1d4ed8; font-size: 10px; font-weight: 600; }
+      .dv-fault-cell {
+        padding: 5px 6px !important;
+        vertical-align: top !important;
+        font-size: 10.4px;
+      }
+      .dv-fault-line {
+        margin-top: 3px;
+        min-height: 15px;
+      }
+      .dv-fault-line span {
+        color: #1d4ed8;
+        font-weight: 600;
+      }
+      .dv-sig-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-top: auto;
+        padding-top: 10px;
+      }
+      .dv-sig-head {
+        font-weight: 700;
+        font-size: 11.5px;
+        margin-bottom: 4px;
+        color: #000;
+      }
+      .dv-sig-line {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        margin-bottom: 5px;
+        font-size: 10.5px;
+      }
+      .dv-sig-line > span:first-child {
+        white-space: nowrap;
+        font-weight: 600;
+      }
+      .dv-sig-input {
+        flex: 1;
+        min-width: 0;
+        border-bottom: 1px dotted #000;
+        text-align: center;
+        color: #1d4ed8;
+        font-weight: 600;
+        min-height: 16px;
+        padding: 0 2px;
+      }
+      .sig-pad-slot {
+        flex: 1;
+        border-bottom: 1px dotted #000;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        position: relative;
+        transition: background 0.15s;
+      }
+      .sig-pad-slot:hover { background: #ecfdf5; }
+      .sig-pad-slot img {
+        max-height: 26px;
+        max-width: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .sig-placeholder {
+        font-size: 9.5px;
+        color: #94a3b8;
+        font-style: italic;
+      }
+      .dv-diagram-box {
+        margin-top: 8px;
+        border: 1px solid #475569;
+        padding: 4px;
+        background: #fff;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .dv-diagram-box img {
+        width: 100%;
+        max-height: 295px;
+        object-fit: contain;
+        display: block;
+      }
+      .sig-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+      }
+      .sig-modal-backdrop.open { display: flex; }
+      .sig-modal {
+        background: #fff;
+        border-radius: 14px;
+        width: 440px;
+        max-width: 94vw;
+        padding: 16px 18px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      }
+      .sig-modal h3 { margin: 0 0 8px; font-size: 16px; }
+      .sig-canvas {
+        width: 100%;
+        height: 160px;
+        border: 1.5px dashed #94a3b8;
+        border-radius: 10px;
+        background: #ffffff;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .sig-modal-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .sig-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #0f172a;
+        border-radius: 999px;
+        padding: 6px 13px;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .sig-btn.primary { background: #159862; border-color: #159862; color: #fff; }
+      @media (max-height: 520px) {
+        .sig-modal { max-height: 92vh; overflow-y: auto; padding: 10px 14px; }
+        .sig-modal h3 { font-size: 14px; margin-bottom: 4px; }
+        .sig-canvas { height: 105px; }
+        .sig-modal-actions { margin-top: 8px; gap: 6px; }
+        .sig-btn { padding: 5px 10px; font-size: 12px; }
+      }
+      @media print {
+        .dv-page {
+          width: 100%;
+          height: 193mm;
+          min-height: 193mm;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
+        .sig-placeholder { display: none !important; }
+        .sig-pad-slot:hover { background: transparent !important; }
+        .sig-modal-backdrop { display: none !important; }
+      }
+    </style>
+  `;
+
+  const bodyHtml = `
+    ${pagesHtml}
+    <div class="sig-modal-backdrop no-print" id="sig-modal-backdrop">
+      <div class="sig-modal">
+        <h3 id="sig-modal-title">✍️ ใส่ลายเซ็น</h3>
+        <div style="font-size:12px;color:#475569;margin-bottom:8px;">เซ็นชื่อหรืออัปโหลดรูปเพียงครั้งเดียว ระบบจะคัดลอกใส่ให้ครบทุกหน้าอัตโนมัติ</div>
+        <canvas class="sig-canvas" id="sig-canvas" width="400" height="160"></canvas>
+        <div class="sig-modal-actions">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="sig-btn" id="sig-clear-btn">ล้าง</button>
+            <label class="sig-btn" style="margin:0;">
+              📁 อัปโหลดรูป
+              <input type="file" id="sig-file-input" accept="image/*" style="display:none;" />
+            </label>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="sig-btn" id="sig-remove-btn">ลบลายเซ็น</button>
+            <button type="button" class="sig-btn" id="sig-cancel-btn">ยกเลิก</button>
+            <button type="button" class="sig-btn primary" id="sig-save-btn">บันทึกลายเซ็นทุกหน้า</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const onMountDeluge = (overlay) => {
+    const SIG_PREFIX = 'em_equip_report_sig_v1_';
+    const NAME_PREFIX = 'em_equip_report_signer_v1_';
+    const LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
+    let activeRole = null;
+    const backdrop = overlay.querySelector('#sig-modal-backdrop');
+    const titleEl = overlay.querySelector('#sig-modal-title');
+    const canvas = overlay.querySelector('#sig-canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let hasDrawn = false;
+
+    overlay.querySelectorAll('.dv-page').forEach((pageEl) => {
+      pageEl.querySelectorAll('[data-dv-cycle]').forEach((optEl) => {
+        optEl.addEventListener('click', () => {
+          pageEl.querySelectorAll('[data-dv-cycle] .dv-box').forEach((b) => { b.textContent = '☐'; });
+          const box = optEl.querySelector('.dv-box');
+          if (box) box.textContent = '☑';
+        });
+      });
+    });
+
+    const renderAllSlots = (role) => {
+      const slots = overlay.querySelectorAll(`[data-sig-slot="${role}"]`);
+      let saved = '';
+      try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+      slots.forEach((slot, idx) => {
+        if (saved) {
+          slot.innerHTML = `<img src="${saved}" alt="Signature" />`;
+        } else {
+          slot.innerHTML = `<span class="sig-placeholder">${idx === 0 ? 'แตะเพื่อเซ็นชื่อ' : 'ซิงก์หน้าแรก'}</span>`;
+        }
+      });
+    };
+
+    const syncFieldAcrossPages = (fieldKey, value, sourceEl) => {
+      overlay.querySelectorAll(`[data-sync-field="${fieldKey}"]`).forEach((el) => {
+        if (el !== sourceEl) el.textContent = value;
+      });
+    };
+
+    ['inspection', 'verify', 'approval'].forEach((role) => {
+      renderAllSlots(role);
+      const nameEls = overlay.querySelectorAll(`[data-signer-name="${role}"]`);
+      nameEls.forEach((nameEl) => {
+        nameEl.addEventListener('blur', () => {
+          const val = nameEl.textContent.trim();
+          try { localStorage.setItem(NAME_PREFIX + role, val); } catch (e) {}
+          syncFieldAcrossPages(`signer_${role}`, val, nameEl);
+        });
+      });
+      overlay.querySelectorAll(`[data-sig-slot="${role}"]`).forEach((slot) => {
+        slot.addEventListener('click', () => {
+          activeRole = role;
+          titleEl.textContent = `✍️ ใส่ลายเซ็น — ${LABELS[role] || role}`;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          hasDrawn = false;
+          backdrop.classList.add('open');
+        });
+      });
+    });
+
+    overlay.querySelectorAll('[data-sync-field]').forEach((el) => {
+      el.addEventListener('input', () => {
+        syncFieldAcrossPages(el.getAttribute('data-sync-field'), el.textContent, el);
+      });
+    });
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const pt = e.touches && e.touches[0] ? e.touches[0] : e;
+      return {
+        x: (pt.clientX - r.left) * (canvas.width / r.width),
+        y: (pt.clientY - r.top) * (canvas.height / r.height)
+      };
+    };
+    const startDraw = (e) => {
+      drawing = true;
+      hasDrawn = true;
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#1e3a8a';
+      if (e.cancelable) e.preventDefault();
+    };
+    const moveDraw = (e) => {
+      if (!drawing) return;
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      if (e.cancelable) e.preventDefault();
+    };
+    const endDraw = () => { drawing = false; };
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    window.addEventListener('touchend', endDraw);
+
+    overlay.querySelector('#sig-clear-btn').addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      hasDrawn = false;
+    });
+    overlay.querySelector('#sig-cancel-btn').addEventListener('click', () => {
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-remove-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
+      renderAllSlots(activeRole);
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-save-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      if (hasDrawn) {
+        const dataUrl = canvas.toDataURL('image/png');
+        try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
+        renderAllSlots(activeRole);
+      }
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-file-input').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f || !activeRole) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try { localStorage.setItem(SIG_PREFIX + activeRole, reader.result); } catch (e) {}
+        renderAllSlots(activeRole);
+        backdrop.classList.remove('open');
+      };
+      reader.readAsDataURL(f);
+      ev.target.value = '';
+    });
+  };
+
+  const docTitle =
+    list.length === 1
+      ? `Deluge Valve - ${list[0].Location || list[0].Title || ''} (${list[0].InspectDate || ''})`
+      : `บันทึกการทดสอบระบบดับเพลิง Deluge Valve (${list.length} รายการ)`;
+
+  openPrintableHtml(docTitle, bodyHtml, true, extraHead, onMountDeluge, true);
+}
+
 function printSingleRecordPdf(cat, record) {
+  if (cat.id === 'deluge_valve') {
+    printDelugeValvePdf(cat, [record]);
+    return;
+  }
   if (cat.id === 'fire_pump') {
     const markPass = (k) => (String(record[k] || '').trim() === 'ผ่าน' ? '<span class="check-mark">✓</span>' : '');
     const markFail = (k) => (String(record[k] || '').trim() === 'ไม่ผ่าน' ? '<span class="fail-mark">✗</span>' : '');
@@ -2863,7 +3663,9 @@ function renderBrowseView(cat, isLoading) {
       );
     } else {
       const rows = state.browseTab === 'checked' ? st.checkedItems.map((c) => c.record || c) : filteredHistoryRecords;
-      if (cat.id === 'fire_pump' && rows.length === 1) {
+      if (cat.id === 'deluge_valve') {
+        printDelugeValvePdf(cat, rows);
+      } else if (cat.id === 'fire_pump' && rows.length === 1) {
         printSingleRecordPdf(cat, rows[0]);
       } else {
         const lbl = state.browseTab === 'checked' ? 'รายการที่ตรวจแล้ว' : 'ประวัติการตรวจทั้งหมด';
@@ -3154,8 +3956,14 @@ async function renderFormScreen(catId, mode, recordId = null) {
         initialData[f.key] = 'ปกติ';
       } else if (f.type === 'passfail' && !initialData[f.key]) {
         initialData[f.key] = 'ผ่าน';
+      } else if (f.type === 'cycle' && !initialData[f.key]) {
+        initialData[f.key] = 'รายปี';
       } else if (f.key === 'PlantName' && !initialData[f.key]) {
         initialData[f.key] = 'KSP / KPPP';
+      } else if (f.key === 'VerifierName' && !initialData[f.key]) {
+        initialData[f.key] = 'นาย อิทธิวัฒน์ สามแท่น';
+      } else if (f.key === 'ApproverName' && !initialData[f.key]) {
+        initialData[f.key] = 'นาย มิตรภาพ มีคุณ';
       }
     });
     state.formDraft = {};
@@ -3215,6 +4023,20 @@ async function renderFormScreen(catId, mode, recordId = null) {
                     : 'selected-repair'
                   : '';
               return `<button type="button" class="check-pill ${selClass}" data-status-key="${escapeHtml(f.key)}" data-status-val="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (f.type === 'cycle') {
+      return `
+        <div class="field-group" data-field-group="${escapeHtml(f.key)}">
+          <label class="field-label">${escapeHtml(f.label)} ${star}</label>
+          <div class="check-pills check-pills-4">
+            ${CYCLE_CHOICES.map((opt) => {
+              const selClass = val === opt ? 'selected-normal' : '';
+              return `<button type="button" class="check-pill ${selClass}" data-cycle-key="${escapeHtml(f.key)}" data-cycle-val="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`;
             }).join('')}
           </div>
         </div>
@@ -3439,7 +4261,20 @@ async function renderFormScreen(catId, mode, recordId = null) {
         );
       }
     });
+    appEl.querySelectorAll('[data-cycle-key]').forEach((btn) => {
+      const k = btn.dataset.cycleKey;
+      const v = btn.dataset.cycleVal;
+      btn.classList.remove('selected-normal');
+      if (formValues[k] === v) btn.classList.add('selected-normal');
+    });
   }
+
+  appEl.querySelectorAll('[data-cycle-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      formValues[btn.dataset.cycleKey] = btn.dataset.cycleVal;
+      syncChecklistUi();
+    });
+  });
 
   appEl.querySelectorAll('[data-check-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3547,7 +4382,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
   async function submitForm() {
     for (const f of cat.fields) {
-      if (f.type === 'section' || f.type === 'check' || f.type === 'passfail' || f.type === 'status' || f.type === 'photo') continue;
+      if (f.type === 'section' || f.type === 'check' || f.type === 'passfail' || f.type === 'status' || f.type === 'cycle' || f.type === 'photo') continue;
       const el = document.getElementById(fieldId(f.key));
       if (el) formValues[f.key] = el.value.trim();
     }
@@ -3574,15 +4409,19 @@ async function renderFormScreen(catId, mode, recordId = null) {
     submitBtn.textContent = 'กำลังบันทึก...';
 
     try {
-      if (mode === 'edit' && recordId) {
-        await updateRecord(cat.sheetName, recordId, formValues);
+      const payloadToSave = { ...formValues };
+      delete payloadToSave._bundled;
+      delete payloadToSave._simulated;
+
+      if (mode === 'edit' && recordId && !initialData._bundled) {
+        await updateRecord(cat.sheetName, recordId, payloadToSave);
         showToast('อัปเดตข้อมูลเรียบร้อยแล้ว', 'success');
         const updatedList = await listRecords(cat.sheetName, true);
         state.records = updatedList;
         state.allRecordsBySheet[cat.sheetName] = updatedList;
         navigate(`#/cat/${cat.id}/detail/${recordId}`);
       } else {
-        await createRecord(cat.sheetName, formValues);
+        await createRecord(cat.sheetName, payloadToSave);
         showToast('บันทึกการตรวจเรียบร้อยแล้ว', 'success');
         const updatedList = await listRecords(cat.sheetName, true);
         state.records = updatedList;

@@ -572,6 +572,25 @@ async function remotePost(conn, payload) {
   return json.data !== undefined ? json.data : json;
 }
 
+let cachedBundledDeluge = null;
+
+async function loadBundledDeluge2568() {
+  if (cachedBundledDeluge) return cachedBundledDeluge;
+  try {
+    const res = await fetch('./data/deluge-valve-2568.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        cachedBundledDeluge = data.map((r) => ({ ...r, _bundled: true }));
+        return cachedBundledDeluge;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 export async function listRecords(sheetName, forceRefresh = false) {
   if (!forceRefresh && sheetRecordsCache.has(sheetName)) {
     return [...sheetRecordsCache.get(sheetName)];
@@ -583,6 +602,9 @@ export async function listRecords(sheetName, forceRefresh = false) {
     rows = [...(db[sheetName] || [])];
   } else {
     rows = await remoteGet(conn, { action: 'list', sheet: sheetName });
+  }
+  if (sheetName === 'Deluge Valve' && (!rows || rows.length === 0)) {
+    rows = await loadBundledDeluge2568();
   }
   sheetRecordsCache.set(sheetName, rows || []);
   return [...(rows || [])];

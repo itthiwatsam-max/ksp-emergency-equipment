@@ -15,6 +15,8 @@ export const CHECK_CHOICES = ['ปกติ', 'ผิดปกติ', 'ไม�
 
 export const PASS_FAIL_CHOICES = ['ผ่าน', 'ไม่ผ่าน', 'ไม่มี / N/A'];
 
+export const CYCLE_CHOICES = ['รายสัปดาห์', 'รายเดือน', 'ครึ่งปี', 'รายปี'];
+
 export const FACTORY_CHOICES = ['KSP / KPPP', 'KSP', 'KPPP'];
 
 export const STATUS_CHOICES = ['ปกติ', 'ผิดปกติ', 'อยู่ระหว่างซ่อมแซม', 'แก้ไขเสร็จ'];
@@ -455,6 +457,63 @@ export const CATEGORIES = [
       { key: 'InspectorName', label: 'ผู้ตรวจสอบ (InspectorName)', type: 'select', options: ['กานต์เทพ', ...DEFAULT_INSPECTORS], required: true, allowCustom: true },
       { key: 'ApproverName', label: 'ผู้รับรองการตรวจ', type: 'text', placeholder: 'ชื่อผู้รับรองการตรวจ' },
       { key: 'ApprovedDate', label: 'วันที่รับรอง', type: 'date' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
+    ]
+  },
+  {
+    id: 'deluge_valve',
+    sheetName: 'Deluge Valve',
+    shortName: 'Deluge valve',
+    thaiName: 'ระบบดับเพลิง Deluge Valve (ท่อเปิด)',
+    reportTitle: 'บันทึกการทดสอบระบบดับเพลิง Deluge Valve สำหรับระบบท่อเปิด',
+    screenTitle: 'Deluge Valve',
+    image: './images/deluge-valve.jpg',
+    masterEmTypes: ['Deluge Valve', 'Deluge valve', 'EM12_Deluge_Valve'],
+    emTypeMatch: ['Deluge', 'DV-', 'EM12'],
+    hasQR: true,
+    fields: [
+      { key: 'Title', label: 'รหัสอุปกรณ์ (Title)', type: 'text', required: true, placeholder: 'เช่น DV-001' },
+      { key: 'Location', label: 'พื้นที่ (Location)', type: 'text', required: true, placeholder: 'เช่น Deluge valve No.1' },
+      { key: 'InspectDate', label: 'วันที่ตรวจสอบ (InspectDate)', type: 'date', required: true },
+      { key: 'InspectionCycle', label: 'รอบการตรวจเช็ค', type: 'cycle', required: true },
+      { key: 'GPS_location', label: 'พิกัด GPS (GPS_location)', type: 'gps', placeholder: 'ละติจูด, ลองจิจูด' },
+
+      { type: 'section', label: '❶ ส่วนที่ 1 : รายการตรวจสอบ (Inspection)' },
+      { key: 'System_pressure_psi', label: '1.1 System pressure (psi)', type: 'text', placeholder: 'เช่น 90 หรือ 110' },
+      { key: 'System_pressure_status', label: '1.1 ผลตรวจ System pressure', type: 'check' },
+      { key: 'Supply_pressure_psi', label: '1.2 Supply pressure (psi)', type: 'text', placeholder: 'เช่น 0' },
+      { key: 'Supply_pressure_status', label: '1.2 ผลตรวจ Supply pressure', type: 'check' },
+      { key: 'วาล์วเมนควบคุม_Control_valve', label: '2. วาล์วเมนควบคุม Control valve (ปกติเปิด)', type: 'check' },
+      { key: 'วาล์วสปริงเกอร์', label: '3. วาล์วสปริงเกอร์ (ปกติเปิด)', type: 'check' },
+      { key: 'สิ่งกีดขวางอุปกรณ์', label: '4. สิ่งกีดขวางอุปกรณ์ระบบ Deluge Valve', type: 'check' },
+      { key: 'ความสะอาดของอุปกรณ์', label: '5. ความสะอาดของอุปกรณ์ระบบ Deluge Valve', type: 'check' },
+      { key: 'โครงสร้างของท่อ_วาล์ว', label: '6. โครงสร้างของท่อ วาล์ว (ท่อไม่ผุกร่อนเป็นสนิม)', type: 'check' },
+      { key: 'หัวกระจายน้ำดับเพลิง_Sprinkler', label: '7. หัวกระจายน้ำดับเพลิง (Sprinkler) (ตรวจสภาพของหัว ไม่มีการรั่ว)', type: 'check' },
+      { key: 'Sprinkler_Remark', label: '↳ หมายเหตุข้อ 7 (หัวกระจายน้ำดับเพลิง)', type: 'text', placeholder: 'เช่น -ไม่มีการรั่วของหัวสปริงเกอร์' },
+      { key: 'วิธีการใช้', label: '8. วิธีการใช้ (ข้อความชัดเจน/ไม่หลุดร่อน)', type: 'check' },
+      { key: 'ป้ายสถานะวาล์ว', label: '9. ป้ายสถานะวาล์ว (ไม่หลุดล่อน/ข้อความชัดเจน)', type: 'check' },
+
+      { type: 'section', label: '❷ ส่วนที่ 2 : รายการทดสอบ (Test)' },
+      { key: 'กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull', label: '1. กดปุ่มแจ้งเหตุเพลิงไหม้ (Manual pull)', type: 'check' },
+      { key: 'ทำการรีเซตระบบและวาล์ว', label: '2. ทำการรีเซตระบบ และวาล์ว', type: 'check' },
+      { key: 'Main_Drain_Test', label: '3. ทำการทดสอบ Main Drain Test (D)', type: 'check' },
+      { key: 'Alarm_Test', label: '4. ทำการทดสอบ Alarm Test (G)', type: 'check' },
+      { key: 'Water_Level_Test', label: '5. ทำการทดสอบ Water Level (E)', type: 'check' },
+      { key: 'Partial_Operational_Trip_Test', label: '6. ทำการทดสอบ Partial Operational Trip Test (B 1-2%+D)', type: 'check' },
+      { key: 'Full_Operational_Trip_Test', label: '7. ทำการทดสอบ Full Operational Trip Test', type: 'check' },
+      { key: 'Fault_Description', label: '8.1 ลักษณะปัญหาที่เจอ', type: 'textarea', placeholder: 'ระบุลักษณะปัญหาที่พบระหว่างการทดสอบ (ถ้ามี)...' },
+      { key: 'Fault_Location', label: '8.2 ตำแหน่งของข้อผิดพลาด', type: 'textarea', placeholder: 'ระบุตำแหน่งที่เกิดข้อผิดพลาด (ถ้ามี)...' },
+      { key: 'Fault_Resolution', label: '8.3 การแก้ไขปัญหา', type: 'textarea', placeholder: 'ระบุวิธีการแก้ไขปัญหา (ถ้ามี)...' },
+
+      { type: 'section', label: '✍️ สรุปผลและการรับรอง (Inspection / Verify / Approval)' },
+      { key: 'Status', label: 'สถานะรวม (Status)', type: 'status', required: true },
+      { key: 'Remark', label: 'หมายเหตุเพิ่มเติม (Remark)', type: 'textarea', placeholder: 'รายละเอียดเพิ่มเติม...' },
+      { key: 'InspectorName', label: 'Inspection — Checked by (ผู้ตรวจสอบ)', type: 'select', options: ['นาย อภิสิทธิ์ เลิศศิริ', ...DEFAULT_INSPECTORS], required: true, allowCustom: true },
+      { key: 'VerifierName', label: 'Verify — Verified by (ผู้ทวนสอบ)', type: 'select', options: ['นาย อิทธิวัฒน์ สามแท่น'], allowCustom: true },
+      { key: 'VerifiedDate', label: 'Verify Date (วันที่ทวนสอบ)', type: 'date' },
+      { key: 'ApproverName', label: 'Approval — Approved by (ผู้อนุมัติ)', type: 'select', options: ['นาย มิตรภาพ มีคุณ'], allowCustom: true },
+      { key: 'ApprovedDate', label: 'Approval Date (วันที่อนุมัติ)', type: 'date' },
       { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
       { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
