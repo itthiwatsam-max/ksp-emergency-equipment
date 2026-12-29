@@ -133,6 +133,7 @@ let serverProxyAvailable = null; // null = unchecked, true/false
 let bundledMasterCache = null;
 let mergedMasterCache = null;
 const sheetRecordsCache = new Map();
+const sheetKnownHeadersCache = new Map();
 
 export function clearDataCache(sheetName = null) {
   if (sheetName) {
@@ -630,8 +631,12 @@ function unpackRecordExtras(row) {
   return { ...row, Remark: cleanRemark };
 }
 
-function findDroppedFields(sentData, savedRow) {
-  if (!sentData || !savedRow || typeof savedRow !== 'object') return null;
+function findDroppedFieldsByHeaders(sentData, allowedHeaders) {
+  if (!sentData || !allowedHeaders) return null;
+  const headerSet = allowedHeaders instanceof Set
+    ? allowedHeaders
+    : new Set(Object.keys(allowedHeaders));
+  if (headerSet.size === 0) return null;
   const dropped = {};
   let count = 0;
   Object.keys(sentData).forEach((k) => {
@@ -641,7 +646,7 @@ function findDroppedFields(sentData, savedRow) {
     const strVal = String(v).trim();
     if (!strVal) return;
     if (strVal.startsWith('data:image/') && strVal.length > 2000) return;
-    if (!Object.prototype.hasOwnProperty.call(savedRow, k)) {
+    if (!headerSet.has(k)) {
       dropped[k] = v;
       count += 1;
     }
@@ -655,6 +660,12 @@ function packRemarkWithExtras(cleanRemark, droppedObj) {
   return base ? `${base}\n${payload}` : payload;
 }
 
+function recordKnownHeadersFromRows(sheetName, rawRows) {
+  if (Array.isArray(rawRows) && rawRows.length > 0 && rawRows[0] && typeof rawRows[0] === 'object') {
+    sheetKnownHeadersCache.set(sheetName, new Set(Object.keys(rawRows[0])));
+  }
+}
+
 export async function listRecords(sheetName, forceRefresh = false) {
   if (!forceRefresh && sheetRecordsCache.has(sheetName)) {
     return [...sheetRecordsCache.get(sheetName)];
@@ -666,6 +677,7 @@ export async function listRecords(sheetName, forceRefresh = false) {
     rows = [...(db[sheetName] || [])];
   } else {
     rows = await remoteGet(conn, { action: 'list', sheet: sheetName });
+    recordKnownHeadersFromRows(sheetName, rows);
   }
   if (sheetName === 'Deluge Valve' && (!rows || rows.length === 0)) {
     rows = await loadBundledDeluge2568();
@@ -710,20 +722,45 @@ export async function createRecord(sheetName, data) {
     db[sheetName] = list;
     writeLocalDb(db);
   } else {
-    created = await remotePost(conn, { action: 'create', sheet: sheetName, data: cleanData });
-    const dropped = findDroppedFields(cleanData, created);
-    if (dropped && created && created.ID !== undefined && created.ID !== null) {
+    let knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+    if (!knownHeaders) {
       try {
-        const packedRemark = packRemarkWithExtras(cleanData.Remark || '', dropped);
-        const patched = await remotePost(conn, {
-          action: 'update',
-          sheet: sheetName,
-          id: created.ID,
-          data: { ...cleanData, Remark: packedRemark }
-        });
-        created = unpackRecordExtras(patched);
+        const probeRows = await remoteGet(conn, { action: 'list', sheet: sheetName });
+        recordKnownHeadersFromRows(sheetName, probeRows);
+        knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
       } catch {
-        created = { ...unpackRecordExtras(created), ...dropped };
+        // proceed and verify after create
+      }
+    }
+
+    const preDropped = knownHeaders ? findDroppedFieldsByHeaders(cleanData, knownHeaders) : null;
+    const payloadToSend = preDropped
+      ? { ...cleanData, Remark: packRemarkWithExtras(cleanData.Remark || '', preDropped) }
+      : cleanData;
+
+    created = await remotePost(conn, { action: 'create', sheet: sheetName, data: payloadToSend });
+
+    // If headers were unknown before create (brand-new sheet), verify actual sheet headers now
+    if (!knownHeaders && created && created.ID !== undefined && created.ID !== null) {
+      try {
+        const afterRows = await remoteGet(conn, { action: 'list', sheet: sheetName });
+        recordKnownHeadersFromRows(sheetName, afterRows);
+        const actualHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+        const postDropped = actualHeaders ? findDroppedFieldsByHeaders(cleanData, actualHeaders) : null;
+        if (postDropped) {
+          const packedRemark = packRemarkWithExtras(cleanData.Remark || '', postDropped);
+          const patched = await remotePost(conn, {
+            action: 'update',
+            sheet: sheetName,
+            id: created.ID,
+            data: { ...cleanData, Remark: packedRemark }
+          });
+          created = unpackRecordExtras(patched);
+        } else {
+          created = unpackRecordExtras(created);
+        }
+      } catch {
+        created = unpackRecordExtras(created);
       }
     } else {
       created = unpackRecordExtras(created);
@@ -755,11 +792,20 @@ export async function updateRecord(sheetName, id, data) {
     db[sheetName] = list;
     writeLocalDb(db);
   } else {
-    updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data: cleanData });
-    const dropped = findDroppedFields(cleanData, updated);
-    if (dropped) {
+    const knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+    const preDropped = knownHeaders ? findDroppedFieldsByHeaders(cleanData, knownHeaders) : null;
+    const payloadToSend = preDropped
+      ? { ...cleanData, Remark: packRemarkWithExtras(cleanData.Remark || '', preDropped) }
+      : cleanData;
+
+    updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data: payloadToSend });
+    if (updated && typeof updated === 'object') {
+      sheetKnownHeadersCache.set(sheetName, new Set(Object.keys(updated)));
+    }
+    const postDropped = !preDropped ? findDroppedFieldsByHeaders(cleanData, updated) : null;
+    if (postDropped) {
       try {
-        const packedRemark = packRemarkWithExtras(cleanData.Remark || '', dropped);
+        const packedRemark = packRemarkWithExtras(cleanData.Remark || '', postDropped);
         const patched = await remotePost(conn, {
           action: 'update',
           sheet: sheetName,
@@ -768,7 +814,7 @@ export async function updateRecord(sheetName, id, data) {
         });
         updated = unpackRecordExtras(patched);
       } catch {
-        updated = { ...unpackRecordExtras(updated), ...dropped };
+        updated = { ...unpackRecordExtras(updated), ...postDropped };
       }
     } else {
       updated = unpackRecordExtras(updated);

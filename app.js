@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261229b';
+} from './api.js?v=20261229c';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
