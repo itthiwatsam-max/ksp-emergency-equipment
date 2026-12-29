@@ -688,7 +688,8 @@ function formatThaiSlashDate(dateStr) {
   return `${parseInt(m[3], 10)}/${parseInt(m[2], 10)}/${beShort}`;
 }
 
-function printDelugeValvePdf(cat, records) {
+function printDelugeValvePdf(cat, records, opts = {}) {
+  const isBlank = Boolean(opts && opts.isBlank);
   const list = Array.isArray(records) && records.length ? records : [{}];
   const logoUrl = new URL('./images/ksp-spoon-logo.png', window.location.href).href;
   const diagramUrl = new URL('./images/deluge-valve-diagram.png', window.location.href).href;
@@ -699,15 +700,25 @@ function printDelugeValvePdf(cat, records) {
   const pagesHtml = list
     .map((rec, idx) => {
       const areaLabel = rec.Location || rec.Title || `Deluge valve No.${idx + 1}`;
-      const inspDateStr = formatThaiSlashDate(rec.InspectDate || getTodayIso());
-      const verDateStr = formatThaiSlashDate(rec.VerifiedDate || rec.InspectDate || getTodayIso());
-      const appDateStr = formatThaiSlashDate(rec.ApprovedDate || rec.InspectDate || getTodayIso());
-      const cycle = String(rec.InspectionCycle || 'รายปี').trim();
-      const inspectorName = rec.InspectorName || 'นาย อภิสิทธิ์ เลิศศิริ';
-      const verifierName = rec.VerifierName || 'นาย อิทธิวัฒน์ สามแท่น';
-      const approverName = rec.ApproverName || 'นาย มิตรภาพ มีคุณ';
-      const sysPsi = rec.System_pressure_psi !== undefined && rec.System_pressure_psi !== '' ? rec.System_pressure_psi : '........';
-      const supPsi = rec.Supply_pressure_psi !== undefined && rec.Supply_pressure_psi !== '' ? rec.Supply_pressure_psi : '........';
+      const inspDateStr = isBlank
+        ? (rec.InspectDate ? formatThaiSlashDate(rec.InspectDate) : '')
+        : formatThaiSlashDate(rec.InspectDate || getTodayIso());
+      const verDateStr = isBlank
+        ? (rec.VerifiedDate ? formatThaiSlashDate(rec.VerifiedDate) : '')
+        : formatThaiSlashDate(rec.VerifiedDate || rec.InspectDate || getTodayIso());
+      const appDateStr = isBlank
+        ? (rec.ApprovedDate ? formatThaiSlashDate(rec.ApprovedDate) : '')
+        : formatThaiSlashDate(rec.ApprovedDate || rec.InspectDate || getTodayIso());
+      const cycle = isBlank
+        ? String(rec.InspectionCycle || '').trim()
+        : String(rec.InspectionCycle || 'รายปี').trim();
+      const inspectorName = isBlank ? (rec.InspectorName || '') : (rec.InspectorName || 'นาย อภิสิทธิ์ เลิศศิริ');
+      const verifierName = isBlank ? (rec.VerifierName || '') : (rec.VerifierName || 'นาย อิทธิวัฒน์ สามแท่น');
+      const approverName = isBlank ? (rec.ApproverName || '') : (rec.ApproverName || 'นาย มิตรภาพ มีคุณ');
+      const sysPsi = rec.System_pressure_psi !== undefined && rec.System_pressure_psi !== '' ? rec.System_pressure_psi : (isBlank ? '' : '........');
+      const supPsi = rec.Supply_pressure_psi !== undefined && rec.Supply_pressure_psi !== '' ? rec.Supply_pressure_psi : (isBlank ? '' : '........');
+      const sysStatus = isBlank ? (rec.System_pressure_status || '') : (rec.System_pressure_status || 'ปกติ');
+      const supStatus = isBlank ? (rec.Supply_pressure_status || '') : (rec.Supply_pressure_status || 'ปกติ');
 
       const cycleBoxes = CYCLE_CHOICES.map((c) => {
         const checked = cycle === c;
@@ -762,13 +773,13 @@ function printDelugeValvePdf(cat, records) {
                     </td>
                     <td class="center">
                       <div class="dv-psi-mark">&nbsp;</div>
-                      <div class="dv-psi-mark">${chkOk(rec.System_pressure_status || 'ปกติ')}</div>
-                      <div class="dv-psi-mark">${chkOk(rec.Supply_pressure_status || 'ปกติ')}</div>
+                      <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1a" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(sysStatus)}</div>
+                      <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1b" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(supStatus)}</div>
                     </td>
                     <td class="center">
                       <div class="dv-psi-mark">&nbsp;</div>
-                      <div class="dv-psi-mark">${chkNg(rec.System_pressure_status)}</div>
-                      <div class="dv-psi-mark">${chkNg(rec.Supply_pressure_status)}</div>
+                      <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1a" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(sysStatus)}</div>
+                      <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1b" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(supStatus)}</div>
                     </td>
                     <td contenteditable="true"></td>
                   </tr>
@@ -778,8 +789,8 @@ function printDelugeValvePdf(cat, records) {
                       <div>วาล์วเมนควบคุม Control valve (ปกติเปิด)</div>
                       <div class="dv-sub">- ตรวจสภาพการทำงาน(หมุนได้สะดวก มีน้ำมันหล่อลื่น/ไม่ฝืด/ไม่เป็นสนิม/มีป้ายบ่งชี้สถานะติด)</div>
                     </td>
-                    <td class="center">${chkOk(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
-                    <td class="center">${chkNg(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-2" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-2" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
@@ -788,22 +799,22 @@ function printDelugeValvePdf(cat, records) {
                       <div>วาล์วสปริงเกอร์ (ปกติเปิด)</div>
                       <div class="dv-sub">- ตรวจสภาพการทำงาน(หมุนได้สะดวก มีน้ำมันหล่อลื่น/ไม่ฝืด/ไม่เป็นสนิม/มีป้ายบ่งชี้สถานะติด)</div>
                     </td>
-                    <td class="center">${chkOk(rec['วาล์วสปริงเกอร์'])}</td>
-                    <td class="center">${chkNg(rec['วาล์วสปริงเกอร์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-3" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วาล์วสปริงเกอร์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-3" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วาล์วสปริงเกอร์'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">4</td>
                     <td>สิ่งกีดขวางอุปกรณ์ระบบ Deluge Valve</td>
-                    <td class="center">${chkOk(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
-                    <td class="center">${chkNg(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-4" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-4" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">5</td>
                     <td>ความสะอาดของอุปกรณ์ระบบ Deluge Valve</td>
-                    <td class="center">${chkOk(rec['ความสะอาดของอุปกรณ์'])}</td>
-                    <td class="center">${chkNg(rec['ความสะอาดของอุปกรณ์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-5" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ความสะอาดของอุปกรณ์'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-5" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ความสะอาดของอุปกรณ์'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
@@ -812,8 +823,8 @@ function printDelugeValvePdf(cat, records) {
                       <div>โครงสร้างของท่อ วาล์ว</div>
                       <div class="dv-sub">- ท่อไม่ผุกร่อนเป็นสนิม</div>
                     </td>
-                    <td class="center">${chkOk(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
-                    <td class="center">${chkNg(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-6" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-6" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
@@ -822,8 +833,8 @@ function printDelugeValvePdf(cat, records) {
                       <div>หัวกระจายน้ำดับเพลิง (Sprinkler)</div>
                       <div class="dv-sub">- ตรวจสภาพของหัว ไม่มีการรั่ว</div>
                     </td>
-                    <td class="center">${chkOk(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
-                    <td class="center">${chkNg(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-7" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-7" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
                     <td class="dv-rmk-cell" contenteditable="true">${escapeHtml(rec.Sprinkler_Remark || '')}</td>
                   </tr>
                   <tr>
@@ -832,8 +843,8 @@ function printDelugeValvePdf(cat, records) {
                       <div>วิธีการใช้</div>
                       <div class="dv-sub">- ข้อความชัดเจน/ไม่หลุดร่อน</div>
                     </td>
-                    <td class="center">${chkOk(rec['วิธีการใช้'])}</td>
-                    <td class="center">${chkNg(rec['วิธีการใช้'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-8" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วิธีการใช้'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-8" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วิธีการใช้'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
@@ -842,8 +853,8 @@ function printDelugeValvePdf(cat, records) {
                       <div>ป้ายสถานะวาล์ว</div>
                       <div class="dv-sub">- ไม่หลุดล่อน/ข้อความชัดเจน</div>
                     </td>
-                    <td class="center">${chkOk(rec['ป้ายสถานะวาล์ว'])}</td>
-                    <td class="center">${chkNg(rec['ป้ายสถานะวาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-9" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ป้ายสถานะวาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p1-9" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ป้ายสถานะวาล์ว'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                 </tbody>
@@ -923,50 +934,50 @@ function printDelugeValvePdf(cat, records) {
                   <tr>
                     <td class="center">1</td>
                     <td>กดปุ่มแจ้งเหตุเพลิงไหม้ (Manual pull)</td>
-                    <td class="center">${chkOk(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
-                    <td class="center">${chkNg(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-1" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-1" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">2</td>
                     <td>ทำการรีเซตระบบ และวาล์ว</td>
-                    <td class="center">${chkOk(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
-                    <td class="center">${chkNg(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-2" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-2" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">3</td>
                     <td>ทำการทดสอบ Main Drain Test (D)</td>
-                    <td class="center">${chkOk(rec.Main_Drain_Test)}</td>
-                    <td class="center">${chkNg(rec.Main_Drain_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-3" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Main_Drain_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-3" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Main_Drain_Test)}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">4</td>
                     <td>ทำการทดสอบ Alarm Test (G)</td>
-                    <td class="center">${chkOk(rec.Alarm_Test)}</td>
-                    <td class="center">${chkNg(rec.Alarm_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-4" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Alarm_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-4" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Alarm_Test)}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">5</td>
                     <td>ทำการทดสอบ Water Level (E)</td>
-                    <td class="center">${chkOk(rec.Water_Level_Test)}</td>
-                    <td class="center">${chkNg(rec.Water_Level_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-5" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Water_Level_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-5" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Water_Level_Test)}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">6</td>
                     <td>ทำการทดสอบ Partial Operational Trip Test (B 1-2%+D)</td>
-                    <td class="center">${chkOk(rec.Partial_Operational_Trip_Test)}</td>
-                    <td class="center">${chkNg(rec.Partial_Operational_Trip_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-6" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Partial_Operational_Trip_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-6" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Partial_Operational_Trip_Test)}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
                     <td class="center">7</td>
                     <td>ทำการทดสอบ Full Operational Trip Test</td>
-                    <td class="center">${chkOk(rec.Full_Operational_Trip_Test)}</td>
-                    <td class="center">${chkNg(rec.Full_Operational_Trip_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-7" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Full_Operational_Trip_Test)}</td>
+                    <td class="center dv-check-cell" data-dv-check-row="p2-7" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Full_Operational_Trip_Test)}</td>
                     <td contenteditable="true"></td>
                   </tr>
                   <tr>
@@ -1052,6 +1063,8 @@ function printDelugeValvePdf(cat, records) {
       .dv-line-val {
         display: inline-block;
         min-width: 150px;
+        min-height: 16px;
+        vertical-align: bottom;
         border-bottom: 1px dotted #111827;
         padding: 0 6px 1px;
         color: #1d4ed8;
@@ -1134,7 +1147,9 @@ function printDelugeValvePdf(cat, records) {
       }
       .dv-inline-val {
         display: inline-block;
-        min-width: 44px;
+        min-width: 48px;
+        min-height: 13px;
+        vertical-align: bottom;
         text-align: center;
         border-bottom: 1px dotted #000;
         color: #1d4ed8;
@@ -1142,6 +1157,12 @@ function printDelugeValvePdf(cat, records) {
         padding: 0 3px;
       }
       .dv-psi-mark { height: 15px; line-height: 15px; }
+      .dv-check-cell {
+        cursor: pointer;
+        user-select: none;
+        transition: background 0.12s;
+      }
+      .dv-check-cell:hover { background: #eff6ff; }
       .dv-tick { color: #1d4ed8; font-weight: 700; font-size: 13px; }
       .dv-cross { color: #dc2626; font-weight: 700; font-size: 13px; }
       .dv-rmk-cell { color: #1d4ed8; font-size: 10px; font-weight: 600; }
@@ -1298,6 +1319,7 @@ function printDelugeValvePdf(cat, records) {
         }
         .sig-placeholder { display: none !important; }
         .sig-pad-slot:hover { background: transparent !important; }
+        .dv-check-cell:hover { background: transparent !important; }
         .sig-modal-backdrop { display: none !important; }
       }
     </style>
@@ -1343,17 +1365,34 @@ function printDelugeValvePdf(cat, records) {
     overlay.querySelectorAll('.dv-page').forEach((pageEl) => {
       pageEl.querySelectorAll('[data-dv-cycle]').forEach((optEl) => {
         optEl.addEventListener('click', () => {
-          pageEl.querySelectorAll('[data-dv-cycle] .dv-box').forEach((b) => { b.textContent = '☐'; });
           const box = optEl.querySelector('.dv-box');
-          if (box) box.textContent = '☑';
+          const wasChecked = box && box.textContent === '☑';
+          pageEl.querySelectorAll('[data-dv-cycle] .dv-box').forEach((b) => { b.textContent = '☐'; });
+          if (box && !wasChecked) box.textContent = '☑';
+        });
+      });
+
+      pageEl.querySelectorAll('[data-dv-check-row][data-dv-check-col]').forEach((cell) => {
+        cell.addEventListener('click', () => {
+          const rowKey = cell.getAttribute('data-dv-check-row');
+          const col = cell.getAttribute('data-dv-check-col');
+          const isSet = cell.textContent.trim().length > 0;
+          pageEl.querySelectorAll(`[data-dv-check-row="${rowKey}"]`).forEach((c) => {
+            c.innerHTML = '';
+          });
+          if (!isSet) {
+            cell.innerHTML = col === 'ok' ? '<span class="dv-tick">✓</span>' : '<span class="dv-cross">✗</span>';
+          }
         });
       });
     });
 
-    const renderAllSlots = (role) => {
+    const renderAllSlots = (role, forceEmpty = false) => {
       const slots = overlay.querySelectorAll(`[data-sig-slot="${role}"]`);
       let saved = '';
-      try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+      if (!forceEmpty) {
+        try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+      }
       slots.forEach((slot, idx) => {
         if (saved) {
           slot.innerHTML = `<img src="${saved}" alt="Signature" />`;
@@ -1370,7 +1409,7 @@ function printDelugeValvePdf(cat, records) {
     };
 
     ['inspection', 'verify', 'approval'].forEach((role) => {
-      renderAllSlots(role);
+      renderAllSlots(role, isBlank);
       const nameEls = overlay.querySelectorAll(`[data-signer-name="${role}"]`);
       nameEls.forEach((nameEl) => {
         nameEl.addEventListener('blur', () => {
@@ -1468,8 +1507,9 @@ function printDelugeValvePdf(cat, records) {
     });
   };
 
-  const docTitle =
-    list.length === 1
+  const docTitle = isBlank
+    ? `แบบฟอร์มบันทึกการทดสอบระบบดับเพลิง Deluge Valve (${list.length} รายการ)`
+    : list.length === 1
       ? `Deluge Valve - ${list[0].Location || list[0].Title || ''} (${list[0].InspectDate || ''})`
       : `บันทึกการทดสอบระบบดับเพลิง Deluge Valve (${list.length} รายการ)`;
 
@@ -3644,6 +3684,10 @@ function renderBrowseView(cat, isLoading) {
   document.getElementById('btn-export-pdf').addEventListener('click', () => {
     const plantShort = state.plantFilter === 'KSP' ? 'KSP' : state.plantFilter === 'KPPP' ? 'KPPP' : 'KSP / KPPP';
     if (state.browseTab === 'unchecked') {
+      if (cat.id === 'deluge_valve') {
+        printDelugeValvePdf(cat, st.uncheckedItems, { isBlank: true });
+        return;
+      }
       const fakeCat = {
         ...cat,
         reportTitle: `${cat.shortName} Unchecked Equipment List`,
