@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js';
+} from './api.js?v=20261229b';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -717,8 +717,8 @@ function printDelugeValvePdf(cat, records, opts = {}) {
       const approverName = isBlank ? (rec.ApproverName || '') : (rec.ApproverName || 'นาย มิตรภาพ มีคุณ');
       const sysPsi = rec.System_pressure_psi !== undefined && rec.System_pressure_psi !== '' ? rec.System_pressure_psi : (isBlank ? '' : '........');
       const supPsi = rec.Supply_pressure_psi !== undefined && rec.Supply_pressure_psi !== '' ? rec.Supply_pressure_psi : (isBlank ? '' : '........');
-      const sysStatus = isBlank ? (rec.System_pressure_status || '') : (rec.System_pressure_status || 'ปกติ');
-      const supStatus = isBlank ? (rec.Supply_pressure_status || '') : (rec.Supply_pressure_status || 'ปกติ');
+      const sysStatus = rec.System_pressure_status || '';
+      const supStatus = rec.Supply_pressure_status || '';
 
       const cycleBoxes = CYCLE_CHOICES.map((c) => {
         const checked = cycle === c;

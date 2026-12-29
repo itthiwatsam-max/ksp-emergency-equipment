@@ -591,6 +591,70 @@ async function loadBundledDeluge2568() {
   return [];
 }
 
+const EXTRA_PACK_PREFIX = '[[EM_EXTRA_JSON:';
+const EXTRA_PACK_SUFFIX = ']]';
+
+function stripExtraPack(remarkVal) {
+  if (typeof remarkVal !== 'string') return '';
+  const idx = remarkVal.indexOf(EXTRA_PACK_PREFIX);
+  if (idx < 0) return remarkVal;
+  const endIdx = remarkVal.lastIndexOf(EXTRA_PACK_SUFFIX);
+  if (endIdx < idx) return remarkVal;
+  return (remarkVal.slice(0, idx) + remarkVal.slice(endIdx + EXTRA_PACK_SUFFIX.length)).trim();
+}
+
+function unpackRecordExtras(row) {
+  if (!row || typeof row !== 'object') return row;
+  if (typeof row.Remark !== 'string') return row;
+  const idx = row.Remark.indexOf(EXTRA_PACK_PREFIX);
+  if (idx < 0) return row;
+  const endIdx = row.Remark.lastIndexOf(EXTRA_PACK_SUFFIX);
+  if (endIdx < idx) return row;
+  const jsonStr = row.Remark.slice(idx + EXTRA_PACK_PREFIX.length, endIdx);
+  const cleanRemark = (row.Remark.slice(0, idx) + row.Remark.slice(endIdx + EXTRA_PACK_SUFFIX.length)).trim();
+  try {
+    const extras = JSON.parse(jsonStr);
+    if (extras && typeof extras === 'object' && !Array.isArray(extras)) {
+      const merged = { ...row, Remark: cleanRemark };
+      Object.keys(extras).forEach((k) => {
+        if (!k || k.startsWith('_') || k === 'ID' || k === 'UpdatedAt' || k === 'Remark') return;
+        if (merged[k] === undefined || merged[k] === null || merged[k] === '') {
+          merged[k] = extras[k];
+        }
+      });
+      return merged;
+    }
+  } catch {
+    // ignore malformed extra payload
+  }
+  return { ...row, Remark: cleanRemark };
+}
+
+function findDroppedFields(sentData, savedRow) {
+  if (!sentData || !savedRow || typeof savedRow !== 'object') return null;
+  const dropped = {};
+  let count = 0;
+  Object.keys(sentData).forEach((k) => {
+    if (!k || k.startsWith('_') || k === 'ID' || k === 'UpdatedAt' || k === 'Remark') return;
+    const v = sentData[k];
+    if (v === undefined || v === null) return;
+    const strVal = String(v).trim();
+    if (!strVal) return;
+    if (strVal.startsWith('data:image/') && strVal.length > 2000) return;
+    if (!Object.prototype.hasOwnProperty.call(savedRow, k)) {
+      dropped[k] = v;
+      count += 1;
+    }
+  });
+  return count > 0 ? dropped : null;
+}
+
+function packRemarkWithExtras(cleanRemark, droppedObj) {
+  const base = stripExtraPack(cleanRemark || '').trim();
+  const payload = `${EXTRA_PACK_PREFIX}${JSON.stringify(droppedObj)}${EXTRA_PACK_SUFFIX}`;
+  return base ? `${base}\n${payload}` : payload;
+}
+
 export async function listRecords(sheetName, forceRefresh = false) {
   if (!forceRefresh && sheetRecordsCache.has(sheetName)) {
     return [...sheetRecordsCache.get(sheetName)];
@@ -606,8 +670,9 @@ export async function listRecords(sheetName, forceRefresh = false) {
   if (sheetName === 'Deluge Valve' && (!rows || rows.length === 0)) {
     rows = await loadBundledDeluge2568();
   }
-  sheetRecordsCache.set(sheetName, rows || []);
-  return [...(rows || [])];
+  const normalizedRows = (rows || []).map(unpackRecordExtras);
+  sheetRecordsCache.set(sheetName, normalizedRows);
+  return [...normalizedRows];
 }
 
 export async function getSummaryCounts() {
@@ -627,13 +692,17 @@ export async function getSummaryCounts() {
 
 export async function createRecord(sheetName, data) {
   const conn = await detectConnectionMode();
+  const cleanData = { ...data };
+  if (typeof cleanData.Remark === 'string') {
+    cleanData.Remark = stripExtraPack(cleanData.Remark);
+  }
   let created;
   if (conn.mode === 'demo') {
     const db = readLocalDb();
     const list = db[sheetName] || [];
     const maxId = list.reduce((max, item) => Math.max(max, Number(item.ID) || 0), 0);
     created = {
-      ...data,
+      ...cleanData,
       ID: maxId + 1,
       UpdatedAt: new Date().toISOString()
     };
@@ -641,7 +710,24 @@ export async function createRecord(sheetName, data) {
     db[sheetName] = list;
     writeLocalDb(db);
   } else {
-    created = await remotePost(conn, { action: 'create', sheet: sheetName, data });
+    created = await remotePost(conn, { action: 'create', sheet: sheetName, data: cleanData });
+    const dropped = findDroppedFields(cleanData, created);
+    if (dropped && created && created.ID !== undefined && created.ID !== null) {
+      try {
+        const packedRemark = packRemarkWithExtras(cleanData.Remark || '', dropped);
+        const patched = await remotePost(conn, {
+          action: 'update',
+          sheet: sheetName,
+          id: created.ID,
+          data: { ...cleanData, Remark: packedRemark }
+        });
+        created = unpackRecordExtras(patched);
+      } catch {
+        created = { ...unpackRecordExtras(created), ...dropped };
+      }
+    } else {
+      created = unpackRecordExtras(created);
+    }
   }
   clearDataCache(sheetName);
   return created;
@@ -649,6 +735,10 @@ export async function createRecord(sheetName, data) {
 
 export async function updateRecord(sheetName, id, data) {
   const conn = await detectConnectionMode();
+  const cleanData = { ...data };
+  if (typeof cleanData.Remark === 'string') {
+    cleanData.Remark = stripExtraPack(cleanData.Remark);
+  }
   let updated;
   if (conn.mode === 'demo') {
     const db = readLocalDb();
@@ -657,7 +747,7 @@ export async function updateRecord(sheetName, id, data) {
     if (idx < 0) throw new Error('ไม่พบข้อมูลที่ต้องการแก้ไข');
     updated = {
       ...list[idx],
-      ...data,
+      ...cleanData,
       ID: list[idx].ID,
       UpdatedAt: new Date().toISOString()
     };
@@ -665,7 +755,24 @@ export async function updateRecord(sheetName, id, data) {
     db[sheetName] = list;
     writeLocalDb(db);
   } else {
-    updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data });
+    updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data: cleanData });
+    const dropped = findDroppedFields(cleanData, updated);
+    if (dropped) {
+      try {
+        const packedRemark = packRemarkWithExtras(cleanData.Remark || '', dropped);
+        const patched = await remotePost(conn, {
+          action: 'update',
+          sheet: sheetName,
+          id,
+          data: { ...cleanData, Remark: packedRemark }
+        });
+        updated = unpackRecordExtras(patched);
+      } catch {
+        updated = { ...unpackRecordExtras(updated), ...dropped };
+      }
+    } else {
+      updated = unpackRecordExtras(updated);
+    }
   }
   clearDataCache(sheetName);
   return updated;
