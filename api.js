@@ -294,6 +294,9 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
         InspectorName: matchedRec.InspectorName || '',
         Status: getEffectiveStatus(matchedRec),
         PhotoEqiupment: matchedRec.PhotoEqiupment || '',
+        Photo02: matchedRec.Photo02 || '',
+        Photo03: matchedRec.Photo03 || '',
+        Photo04: matchedRec.Photo04 || '',
         PhotoAfterRepair: matchedRec.PhotoAfterRepair || ''
       });
     } else {
@@ -329,6 +332,9 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
       InspectorName: rec.InspectorName || '',
       Status: getEffectiveStatus(rec),
       PhotoEqiupment: rec.PhotoEqiupment || '',
+      Photo02: rec.Photo02 || '',
+      Photo03: rec.Photo03 || '',
+      Photo04: rec.Photo04 || '',
       PhotoAfterRepair: rec.PhotoAfterRepair || ''
     });
   });
@@ -631,7 +637,45 @@ function unpackRecordExtras(row) {
   return { ...row, Remark: cleanRemark };
 }
 
-function findDroppedFieldsByHeaders(sentData, allowedHeaders) {
+function shrinkDataUrlToLimit(dataUrl, maxChars = 30000) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return Promise.resolve(dataUrl);
+  if (dataUrl.length <= maxChars) return Promise.resolve(dataUrl);
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve('');
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve('');
+    img.onload = () => {
+      const presets = [
+        [600, 0.65],
+        [480, 0.55],
+        [360, 0.48],
+        [280, 0.4],
+        [220, 0.35]
+      ];
+      for (const [maxW, q] of presets) {
+        let { width, height } = img;
+        if (width > maxW) {
+          height = Math.max(1, Math.round((height * maxW) / width));
+          width = maxW;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const out = canvas.toDataURL('image/jpeg', q);
+        if (out.length <= maxChars) {
+          resolve(out);
+          return;
+        }
+      }
+      resolve('');
+    };
+    img.src = dataUrl;
+  });
+}
+
+function findDroppedFieldsByHeaders(sentData, allowedHeaders, allowDataUrl = false) {
   if (!sentData || !allowedHeaders) return null;
   const headerSet = allowedHeaders instanceof Set
     ? allowedHeaders
@@ -645,13 +689,41 @@ function findDroppedFieldsByHeaders(sentData, allowedHeaders) {
     if (v === undefined || v === null) return;
     const strVal = String(v).trim();
     if (!strVal) return;
-    if (strVal.startsWith('data:image/') && strVal.length > 2000) return;
+    if (!allowDataUrl && strVal.startsWith('data:image/') && strVal.length > 2000) return;
     if (!headerSet.has(k)) {
       dropped[k] = v;
       count += 1;
     }
   });
   return count > 0 ? dropped : null;
+}
+
+async function prepareDroppedFieldsWithPhotos(sentData, allowedHeaders, baseRemark = '') {
+  const allMissing = findDroppedFieldsByHeaders(sentData, allowedHeaders, true);
+  if (!allMissing) return null;
+  const textFields = {};
+  const dataUrlKeys = [];
+  Object.keys(allMissing).forEach((k) => {
+    const val = String(allMissing[k] || '');
+    if (val.startsWith('data:image/') && val.length > 2000) {
+      dataUrlKeys.push(k);
+    } else {
+      textFields[k] = allMissing[k];
+    }
+  });
+  if (dataUrlKeys.length === 0) {
+    return Object.keys(textFields).length > 0 ? textFields : null;
+  }
+  const baseLen = stripExtraPack(baseRemark || '').length + JSON.stringify(textFields).length + 120;
+  const remaining = Math.max(0, 42000 - baseLen);
+  const perPhotoBudget = Math.floor(remaining / dataUrlKeys.length);
+  if (perPhotoBudget >= 4000) {
+    for (const k of dataUrlKeys) {
+      const shrunk = await shrinkDataUrlToLimit(String(allMissing[k]), perPhotoBudget);
+      if (shrunk) textFields[k] = shrunk;
+    }
+  }
+  return Object.keys(textFields).length > 0 ? textFields : null;
 }
 
 function packRemarkWithExtras(cleanRemark, droppedObj) {
@@ -740,26 +812,47 @@ export async function createRecord(sheetName, data) {
 
     created = await remotePost(conn, { action: 'create', sheet: sheetName, data: payloadToSend });
 
-    // If headers were unknown before create (brand-new sheet), verify actual sheet headers now
+    // Merge any Drive photo URLs produced by Apps Script processPhotos_ back into resolvedData
+    const resolvedData = { ...cleanData };
+    if (created && typeof created === 'object') {
+      Object.keys(created).forEach((k) => {
+        const cv = created[k];
+        if (typeof cv === 'string' && cv.trim() && String(cleanData[k] || '').startsWith('data:image/')) {
+          resolvedData[k] = cv.trim();
+        }
+      });
+    }
+
     if (!knownHeaders && created && created.ID !== undefined && created.ID !== null) {
       try {
         const afterRows = await remoteGet(conn, { action: 'list', sheet: sheetName });
         recordKnownHeadersFromRows(sheetName, afterRows);
-        const actualHeaders = sheetKnownHeadersCache.get(sheetName) || null;
-        const postDropped = actualHeaders ? findDroppedFieldsByHeaders(cleanData, actualHeaders) : null;
-        if (postDropped) {
+        knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+      } catch {
+        // ignore
+      }
+    }
+
+    // Persist any remaining dropped fields (especially Drive photo URLs uploaded during create)
+    if (knownHeaders && created && created.ID !== undefined && created.ID !== null) {
+      const postDropped = await prepareDroppedFieldsWithPhotos(resolvedData, knownHeaders, cleanData.Remark || '');
+      const needsPatch =
+        postDropped &&
+        (!preDropped || Object.keys(postDropped).some((k) => preDropped[k] !== postDropped[k]));
+      if (needsPatch) {
+        try {
           const packedRemark = packRemarkWithExtras(cleanData.Remark || '', postDropped);
           const patched = await remotePost(conn, {
             action: 'update',
             sheet: sheetName,
             id: created.ID,
-            data: { ...cleanData, Remark: packedRemark }
+            data: { ...resolvedData, Remark: packedRemark }
           });
           created = unpackRecordExtras(patched);
-        } else {
-          created = unpackRecordExtras(created);
+        } catch {
+          created = { ...unpackRecordExtras(created), ...postDropped };
         }
-      } catch {
+      } else {
         created = unpackRecordExtras(created);
       }
     } else {
@@ -792,8 +885,20 @@ export async function updateRecord(sheetName, id, data) {
     db[sheetName] = list;
     writeLocalDb(db);
   } else {
-    const knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
-    const preDropped = knownHeaders ? findDroppedFieldsByHeaders(cleanData, knownHeaders) : null;
+    let knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+    if (!knownHeaders) {
+      try {
+        const probeRows = await remoteGet(conn, { action: 'list', sheet: sheetName });
+        recordKnownHeadersFromRows(sheetName, probeRows);
+        knownHeaders = sheetKnownHeadersCache.get(sheetName) || null;
+      } catch {
+        // proceed and verify after update
+      }
+    }
+
+    const preDropped = knownHeaders
+      ? await prepareDroppedFieldsWithPhotos(cleanData, knownHeaders, cleanData.Remark || '')
+      : null;
     const payloadToSend = preDropped
       ? { ...cleanData, Remark: packRemarkWithExtras(cleanData.Remark || '', preDropped) }
       : cleanData;
@@ -802,7 +907,9 @@ export async function updateRecord(sheetName, id, data) {
     if (updated && typeof updated === 'object') {
       sheetKnownHeadersCache.set(sheetName, new Set(Object.keys(updated)));
     }
-    const postDropped = !preDropped ? findDroppedFieldsByHeaders(cleanData, updated) : null;
+    const postDropped = !preDropped
+      ? await prepareDroppedFieldsWithPhotos(cleanData, updated, cleanData.Remark || '')
+      : null;
     if (postDropped) {
       try {
         const packedRemark = packRemarkWithExtras(cleanData.Remark || '', postDropped);

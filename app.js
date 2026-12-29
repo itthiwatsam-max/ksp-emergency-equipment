@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261229c';
+} from './api.js?v=20261229d';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -94,6 +94,41 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function extractDriveFileId(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  let m = s.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+  if (m) return m[1];
+  m = s.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (m) return m[1];
+  m = s.match(/drive\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([a-zA-Z0-9_-]+)/);
+  if (m) return m[1];
+  return '';
+}
+
+function normalizePhotoUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:image/')) return s;
+  const driveId = extractDriveFileId(s);
+  if (driveId) return `https://lh3.googleusercontent.com/d/${driveId}`;
+  return s;
+}
+
+function getPhotoFallbackUrl(url) {
+  const driveId = extractDriveFileId(url);
+  return driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200` : '';
+}
+
+function buildPhotoImgTag(rawUrl, altText, extraAttrs = '') {
+  const src = normalizePhotoUrl(rawUrl);
+  const fb = getPhotoFallbackUrl(rawUrl);
+  const fbAttrs = fb
+    ? ` data-fb="${escapeHtml(fb)}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}"`
+    : '';
+  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(altText || 'รูปถ่าย')}" referrerpolicy="no-referrer"${fbAttrs}${extraAttrs ? ' ' + extraAttrs : ''} />`;
 }
 
 function fieldId(key) {
@@ -1622,7 +1657,7 @@ function printSingleRecordPdf(cat, record) {
                 record.PhotoEqiupment
                   ? `<div style="text-align:center;">
                       <div style="font-weight:700;margin-bottom:6px;">รูปถ่ายประกอบการตรวจ</div>
-                      <img src="${escapeHtml(record.PhotoEqiupment)}" style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;" />
+                      ${buildPhotoImgTag(record.PhotoEqiupment, 'รูปถ่ายประกอบการตรวจ', 'style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;"')}
                     </div>`
                   : ''
               }
@@ -1630,7 +1665,7 @@ function printSingleRecordPdf(cat, record) {
                 record.PhotoAfterRepair
                   ? `<div style="text-align:center;">
                       <div style="font-weight:700;margin-bottom:6px;color:#0b5d3b;">รูปถ่ายหลังแก้ไขเสร็จ</div>
-                      <img src="${escapeHtml(record.PhotoAfterRepair)}" style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;" />
+                      ${buildPhotoImgTag(record.PhotoAfterRepair, 'รูปถ่ายหลังแก้ไขเสร็จ', 'style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;"')}
                     </div>`
                   : ''
               }
@@ -1663,7 +1698,7 @@ function printSingleRecordPdf(cat, record) {
     .map(
       (f) => `
       <div style="display:inline-block;margin:6px;text-align:center;">
-        <img src="${escapeHtml(record[f.key])}" style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;" />
+        ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;"')}
         <div style="font-size:11px;color:#475569;">${escapeHtml(f.label)}</div>
       </div>
     `
@@ -3418,9 +3453,10 @@ function renderBrowseView(cat, isLoading) {
           ${sliced
             .map((item) => {
               const effectiveSt = getEffectiveStatus(item);
-              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment;
+              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04;
+              const hasEquipPhoto = Boolean(item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04);
               const thumb = thumbPhoto
-                ? `<img src="${escapeHtml(thumbPhoto)}" alt="รูปอุปกรณ์" loading="lazy" />`
+                ? buildPhotoImgTag(thumbPhoto, 'รูปอุปกรณ์', 'loading="lazy"')
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
                 <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
@@ -3435,7 +3471,8 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      ${item.PhotoAfterRepair ? ' • 📷 รูปหลังแก้ไข' : ''}
+                      ${hasEquipPhoto ? ' • 📷 มีรูปแนบ' : ''}
+                      ${item.PhotoAfterRepair ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -3491,9 +3528,10 @@ function renderBrowseView(cat, isLoading) {
           ${sliced
             .map((item) => {
               const effectiveSt = getEffectiveStatus(item);
-              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment;
+              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04;
+              const hasEquipPhoto = Boolean(item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04);
               const thumb = thumbPhoto
-                ? `<img src="${escapeHtml(thumbPhoto)}" alt="รูปอุปกรณ์" loading="lazy" />`
+                ? buildPhotoImgTag(thumbPhoto, 'รูปอุปกรณ์', 'loading="lazy"')
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
                 <div class="record-card" data-detail-id="${escapeHtml(item.ID)}" role="button" tabindex="0">
@@ -3508,7 +3546,8 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      ${item.PhotoAfterRepair ? ' • 📷 รูปหลังแก้ไข' : ''}
+                      ${hasEquipPhoto ? ' • 📷 มีรูปแนบ' : ''}
+                      ${item.PhotoAfterRepair ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -3810,12 +3849,36 @@ async function renderDetailScreen(catId, recordId) {
   }
 
   const photoFields = cat.fields.filter((f) => f.type === 'photo');
-  const nonPhotoFields = cat.fields.filter((f) => f.type !== 'photo');
 
-  const rowsHtml = nonPhotoFields
+  const rowsHtml = cat.fields
     .map((f) => {
       if (f.type === 'section') {
         return `<div class="detail-section-banner">${escapeHtml(f.label)}</div>`;
+      }
+      if (f.type === 'photo') {
+        const rawPhoto = String(record[f.key] || '').trim();
+        if (!rawPhoto) {
+          return `
+            <div class="detail-row">
+              <div class="detail-label">📷 ${escapeHtml(f.label)}</div>
+              <div class="detail-value"><span style="color:var(--text-muted);">ยังไม่ได้แนบรูปภาพ</span></div>
+            </div>
+          `;
+        }
+        const photoSrc = normalizePhotoUrl(rawPhoto);
+        const isExternal = /^https?:\/\//i.test(photoSrc);
+        return `
+          <div class="detail-row">
+            <div class="detail-label">📷 ${escapeHtml(f.label)}</div>
+            <div class="detail-inline-photo-wrap">
+              <div class="detail-inline-photo" data-lightbox="${escapeHtml(photoSrc)}" data-caption="${escapeHtml(f.label)}" role="button" tabindex="0" title="คลิกเพื่อดูรูปขยาย">
+                ${buildPhotoImgTag(rawPhoto, f.label)}
+                <div class="detail-photo-cap">🔍 คลิกเพื่อดูรูปขยาย</div>
+              </div>
+              ${isExternal ? `<a href="${escapeHtml(photoSrc)}" target="_blank" rel="noopener noreferrer" class="detail-photo-link">เปิดรูปเต็ม ↗</a>` : ''}
+            </div>
+          </div>
+        `;
       }
       const val = f.type === 'status' ? getEffectiveStatus(record) : record[f.key];
       let renderedVal = escapeHtml(val || '-');
@@ -3840,23 +3903,24 @@ async function renderDetailScreen(catId, recordId) {
     })
     .join('');
 
-  const photosWithValue = photoFields.filter((f) => record[f.key]);
+  const photosWithValue = photoFields.filter((f) => String(record[f.key] || '').trim());
   const photosHtml = photosWithValue.length
     ? `
       <div class="detail-card">
         <div class="detail-row" style="border-bottom:1px solid var(--border);">
-          <div class="detail-label">📷 รูปถ่ายอุปกรณ์ (${photosWithValue.length} รูป)</div>
+          <div class="detail-label">📷 รูปถ่ายที่แนบ (${photosWithValue.length} รูป) — คลิกที่รูปเพื่อขยาย</div>
         </div>
         <div class="detail-photo-grid">
           ${photosWithValue
-            .map(
-              (f) => `
-            <div class="detail-photo-box" data-lightbox="${escapeHtml(record[f.key])}" data-caption="${escapeHtml(f.label)}">
-              <img src="${escapeHtml(record[f.key])}" alt="${escapeHtml(f.label)}" />
-              <div class="detail-photo-cap">${escapeHtml(f.label)}</div>
-            </div>
-          `
-            )
+            .map((f) => {
+              const photoSrc = normalizePhotoUrl(record[f.key]);
+              return `
+                <div class="detail-photo-box" data-lightbox="${escapeHtml(photoSrc)}" data-caption="${escapeHtml(f.label)}" role="button" tabindex="0">
+                  ${buildPhotoImgTag(record[f.key], f.label)}
+                  <div class="detail-photo-cap">${escapeHtml(f.label)}</div>
+                </div>
+              `;
+            })
             .join('')}
         </div>
       </div>
@@ -4368,7 +4432,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
     box.innerHTML = `
       ${
         val
-          ? `<img class="photo-preview-img" src="${escapeHtml(val)}" alt="ตัวอย่างรูป" />`
+          ? buildPhotoImgTag(val, 'ตัวอย่างรูป', 'class="photo-preview-img"')
           : `<div style="color:var(--text-muted);font-size:0.84rem;">${isAfterRepair ? 'ยังไม่ได้แนบรูปหลังแก้ไขเสร็จ' : 'ยังไม่ได้แนบรูปภาพ'}</div>`
       }
       <div class="photo-actions">
@@ -4943,15 +5007,20 @@ function openQrPrintModal(code, location) {
 
 function openPhotoLightbox(src, caption) {
   closeModal();
+  const normSrc = normalizePhotoUrl(src);
+  const isExternal = /^https?:\/\//i.test(normSrc);
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="lb-backdrop">
       <div class="modal-card" style="max-width:680px;">
         <div class="modal-header">
           <span>${escapeHtml(caption || 'รูปภาพ')}</span>
-          <button class="sidebar-close-btn" id="btn-close-lb" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${isExternal ? `<a href="${escapeHtml(normSrc)}" target="_blank" rel="noopener noreferrer" class="btn btn-mint btn-sm" style="text-decoration:none;">เปิดรูปเต็ม ↗</a>` : ''}
+            <button class="sidebar-close-btn" id="btn-close-lb" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
+          </div>
         </div>
         <div class="modal-body" style="align-items:center;background:#0f2920;">
-          <img src="${escapeHtml(src)}" alt="${escapeHtml(caption || '')}" style="max-width:100%;max-height:72vh;border-radius:10px;" />
+          ${buildPhotoImgTag(src, caption || 'รูปภาพ', 'style="max-width:100%;max-height:72vh;border-radius:10px;"')}
         </div>
       </div>
     </div>
