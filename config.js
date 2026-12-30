@@ -457,7 +457,16 @@ export const CATEGORIES = [
       { key: 'InspectorName', label: 'ผู้ตรวจสอบ (InspectorName)', type: 'select', options: ['กานต์เทพ', ...DEFAULT_INSPECTORS], required: true, allowCustom: true },
       { key: 'ApproverName', label: 'ผู้รับรองการตรวจ', type: 'text', placeholder: 'ชื่อผู้รับรองการตรวจ' },
       { key: 'ApprovedDate', label: 'วันที่รับรอง', type: 'date' },
-      { key: 'PhotoEqiupment', label: 'รูปถ่ายอุปกรณ์ (PhotoEqiupment)', type: 'photo' },
+      { key: 'PhotoEqiupment', label: 'รูปถ่ายที่ 1 (PhotoEqiupment)', type: 'photo' },
+      { key: 'Photo02', label: 'รูปถ่ายที่ 2 (Photo02)', type: 'photo' },
+      { key: 'Photo03', label: 'รูปถ่ายที่ 3 (Photo03)', type: 'photo' },
+      { key: 'Photo04', label: 'รูปถ่ายที่ 4 (Photo04)', type: 'photo' },
+      { key: 'Photo05', label: 'รูปถ่ายที่ 5 (Photo05)', type: 'photo' },
+      { key: 'Photo06', label: 'รูปถ่ายที่ 6 (Photo06)', type: 'photo' },
+      { key: 'Photo07', label: 'รูปถ่ายที่ 7 (Photo07)', type: 'photo' },
+      { key: 'Photo08', label: 'รูปถ่ายที่ 8 (Photo08)', type: 'photo' },
+      { key: 'Photo09', label: 'รูปถ่ายที่ 9 (Photo09)', type: 'photo' },
+      { key: 'Photo10', label: 'รูปถ่ายที่ 10 (Photo10)', type: 'photo' },
       { key: 'PhotoAfterRepair', label: 'รูปถ่ายหลังแก้ไขเสร็จ (PhotoAfterRepair)', type: 'photo' }
     ]
   },

@@ -9,7 +9,7 @@ import {
   getCategoryById,
   getCategoryByEmType,
   matchesCategoryEmType
-} from './config.js';
+} from './config.js?v=20261230b';
 
 import {
   detectConnectionMode,
@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261229d';
+} from './api.js?v=20261230b';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -122,6 +122,37 @@ function getPhotoFallbackUrl(url) {
   return driveId ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200` : '';
 }
 
+const ALL_PHOTO_KEYS = ['PhotoEqiupment', 'Photo02', 'Photo03', 'Photo04', 'Photo05', 'Photo06', 'Photo07', 'Photo08', 'Photo09', 'Photo10', 'PhotoAfterRepair'];
+
+function getRecordPhotoValues(item) {
+  if (!item) return [];
+  const src = item.record || item;
+  const vals = [];
+  ALL_PHOTO_KEYS.forEach((k) => {
+    const v = String((src && src[k]) || (item && item[k]) || '').trim();
+    if (v) vals.push({ key: k, url: v });
+  });
+  return vals;
+}
+
+function getPhotoViewLinkUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  const driveId = extractDriveFileId(s);
+  if (driveId) return `https://drive.google.com/file/d/${driveId}/view`;
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+function buildPhotoLinkHtml(rawUrl, label, extraClass = '') {
+  const viewUrl = getPhotoViewLinkUrl(rawUrl);
+  const cls = `photo-history-link${extraClass ? ' ' + extraClass : ''}`;
+  if (viewUrl) {
+    return `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noopener noreferrer" class="${cls}">🔗 ${escapeHtml(label)} ↗</a>`;
+  }
+  return `<button type="button" class="${cls}" data-lightbox="${escapeHtml(normalizePhotoUrl(rawUrl))}" data-caption="${escapeHtml(label)}">🔗 ${escapeHtml(label)}</button>`;
+}
+
 function buildPhotoImgTag(rawUrl, altText, extraAttrs = '') {
   const src = normalizePhotoUrl(rawUrl);
   const fb = getPhotoFallbackUrl(rawUrl);
@@ -129,6 +160,88 @@ function buildPhotoImgTag(rawUrl, altText, extraAttrs = '') {
     ? ` data-fb="${escapeHtml(fb)}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}"`
     : '';
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(altText || 'รูปถ่าย')}" referrerpolicy="no-referrer"${fbAttrs}${extraAttrs ? ' ' + extraAttrs : ''} />`;
+}
+
+function buildEquipmentLatestIndex(cat, records) {
+  const titleLocs = new Map();
+  (state.masterRecords || []).forEach((m) => {
+    if (!matchesCategoryEmType(cat, m.EmType)) return;
+    const t = String(m.Title || '').trim().toLowerCase();
+    const l = String(m.Location || '').trim().toLowerCase();
+    if (!t) return;
+    if (!titleLocs.has(t)) titleLocs.set(t, new Set());
+    if (l) titleLocs.get(t).add(l);
+  });
+  const dupTitles = new Set();
+  titleLocs.forEach((locSet, t) => {
+    if (locSet.size > 1) dupTitles.add(t);
+  });
+
+  const getKey = (rec) => {
+    const t = String((rec && rec.Title) || '').trim().toLowerCase();
+    const l = String((rec && rec.Location) || '').trim().toLowerCase();
+    if (!t) return l ? `loc:${l}` : `id:${rec && rec.ID}`;
+    return dupTitles.has(t) && l ? `${t}|${l}` : t;
+  };
+
+  const compareNewness = (a, b) => {
+    const da = String((a && (a.InspectDate || (a.UpdatedAt && String(a.UpdatedAt).slice(0, 10)))) || '');
+    const db = String((b && (b.InspectDate || (b.UpdatedAt && String(b.UpdatedAt).slice(0, 10)))) || '');
+    if (da !== db) return da.localeCompare(db);
+    const ua = String((a && a.UpdatedAt) || '');
+    const ub = String((b && b.UpdatedAt) || '');
+    if (ua !== ub) return ua.localeCompare(ub);
+    const ia = Number(a && a.ID) || 0;
+    const ib = Number(b && b.ID) || 0;
+    if (ia !== ib) return ia - ib;
+    return String((a && a.ID) || '').localeCompare(String((b && b.ID) || ''));
+  };
+
+  const allList = Array.isArray(records) ? records : [];
+  const realList = allList.filter((r) => r && !r._simulated);
+  const pool = realList.length > 0 ? realList : allList;
+
+  const latestByKey = new Map();
+  pool.forEach((rec) => {
+    if (!rec) return;
+    const k = getKey(rec);
+    const prev = latestByKey.get(k);
+    if (!prev || compareNewness(rec, prev) > 0) {
+      latestByKey.set(k, rec);
+    }
+  });
+
+  const photoFields = (cat && cat.fields ? cat.fields : []).filter((f) => f.type === 'photo');
+
+  return {
+    getKey,
+    getLatestFor(rec) {
+      return rec ? latestByKey.get(getKey(rec)) || null : null;
+    },
+    isLatest(rec) {
+      if (!rec) return true;
+      const latest = latestByKey.get(getKey(rec));
+      return !latest || String(latest.ID) === String(rec.ID);
+    },
+    getOlderPhotoRecords(rec) {
+      if (!rec || !photoFields.length) return [];
+      const key = getKey(rec);
+      return pool
+        .filter((r) => r && String(r.ID) !== String(rec.ID) && getKey(r) === key && compareNewness(r, rec) <= 0)
+        .sort((a, b) => compareNewness(b, a))
+        .map((r) => {
+          const photos = photoFields
+            .filter((f) => String(r[f.key] || '').trim())
+            .map((f) => ({
+              key: f.key,
+              label: f.label,
+              rawUrl: String(r[f.key]).trim()
+            }));
+          return photos.length ? { record: r, photos } : null;
+        })
+        .filter(Boolean);
+    }
+  };
 }
 
 function fieldId(key) {
@@ -1557,6 +1670,9 @@ function printSingleRecordPdf(cat, record) {
     return;
   }
   if (cat.id === 'fire_pump') {
+    const latestIdxFp = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [record]);
+    const isLatestFp = latestIdxFp.isLatest(record);
+    const fpPhotos = cat.fields.filter((f) => f.type === 'photo' && String(record[f.key] || '').trim());
     const markPass = (k) => (String(record[k] || '').trim() === 'ผ่าน' ? '<span class="check-mark">✓</span>' : '');
     const markFail = (k) => (String(record[k] || '').trim() === 'ไม่ผ่าน' ? '<span class="fail-mark">✗</span>' : '');
     const v = (k) => escapeHtml(record[k] || '........');
@@ -1651,25 +1767,29 @@ function printSingleRecordPdf(cat, record) {
       </table>
 
       ${
-        record.PhotoEqiupment || record.PhotoAfterRepair
-          ? `<div style="margin-top:12px;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;">
-              ${
-                record.PhotoEqiupment
-                  ? `<div style="text-align:center;">
-                      <div style="font-weight:700;margin-bottom:6px;">รูปถ่ายประกอบการตรวจ</div>
-                      ${buildPhotoImgTag(record.PhotoEqiupment, 'รูปถ่ายประกอบการตรวจ', 'style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;"')}
-                    </div>`
-                  : ''
-              }
-              ${
-                record.PhotoAfterRepair
-                  ? `<div style="text-align:center;">
-                      <div style="font-weight:700;margin-bottom:6px;color:#0b5d3b;">รูปถ่ายหลังแก้ไขเสร็จ</div>
-                      ${buildPhotoImgTag(record.PhotoAfterRepair, 'รูปถ่ายหลังแก้ไขเสร็จ', 'style="max-width:300px;max-height:200px;border:1px solid #cbd5e1;border-radius:6px;"')}
-                    </div>`
-                  : ''
-              }
-            </div>`
+        fpPhotos.length
+          ? isLatestFp
+            ? `<div style="margin-top:12px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
+                ${fpPhotos
+                  .map(
+                    (f) => `
+                  <div style="text-align:center;">
+                    <div style="font-weight:700;font-size:11.5px;margin-bottom:4px;${f.key === 'PhotoAfterRepair' ? 'color:#0b5d3b;' : ''}">${escapeHtml(f.label)}</div>
+                    ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:220px;max-height:155px;border:1px solid #cbd5e1;border-radius:6px;"')}
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>`
+            : `<div class="remark-box" style="margin-top:10px;min-height:auto;">
+                <strong>ลิงก์รูปถ่ายย้อนหลัง (${fpPhotos.length} รูป):</strong><br/>
+                ${fpPhotos
+                  .map((f) => {
+                    const u = getPhotoViewLinkUrl(record[f.key]);
+                    return `<div>${escapeHtml(f.label)}: ${escapeHtml(u || 'แนบไว้ในระบบ')}</div>`;
+                  })
+                  .join('')}
+              </div>`
           : ''
       }
     `;
@@ -1693,16 +1813,27 @@ function printSingleRecordPdf(cat, record) {
     })
     .join('');
 
+  const latestIdxGen = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [record]);
+  const isLatestGen = latestIdxGen.isLatest(record);
   const photoHtml = cat.fields
     .filter((f) => f.type === 'photo' && record[f.key])
-    .map(
-      (f) => `
-      <div style="display:inline-block;margin:6px;text-align:center;">
-        ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;"')}
-        <div style="font-size:11px;color:#475569;">${escapeHtml(f.label)}</div>
-      </div>
-    `
-    )
+    .map((f) => {
+      if (isLatestGen) {
+        return `
+          <div style="display:inline-block;margin:6px;text-align:center;">
+            ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;"')}
+            <div style="font-size:11px;color:#475569;">${escapeHtml(f.label)}</div>
+          </div>
+        `;
+      }
+      const viewUrl = getPhotoViewLinkUrl(record[f.key]);
+      return `
+        <div style="text-align:left;font-size:12px;margin:4px 0;">
+          <strong>${escapeHtml(f.label)} (ย้อนหลัง):</strong>
+          ${viewUrl ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(viewUrl)}</a>` : 'แนบไว้ในระบบ'}
+        </div>
+      `;
+    })
     .join('');
 
   const docMetaHtml = cat.docCode
@@ -3330,6 +3461,7 @@ async function renderBrowseScreen(catId, forceReload = false) {
 
 function renderBrowseView(cat, isLoading) {
   const effectiveRecords = getEffectiveRecordsForCategory(cat);
+  const latestIndex = buildEquipmentLatestIndex(cat, effectiveRecords);
   const st = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, state.plantFilter);
   const catAllCnt = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, 'all').totalMaster;
   const catKspCnt = computeMonthlyCategoryStatus(cat, state.selectedMonth, effectiveRecords, state.masterRecords, 'KSP').totalMaster;
@@ -3453,9 +3585,11 @@ function renderBrowseView(cat, isLoading) {
           ${sliced
             .map((item) => {
               const effectiveSt = getEffectiveStatus(item);
-              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04;
-              const hasEquipPhoto = Boolean(item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04);
-              const thumb = thumbPhoto
+              const recPhotos = getRecordPhotoValues(item);
+              const thumbPhoto = item.PhotoAfterRepair || (recPhotos[0] && recPhotos[0].url) || '';
+              const photoCountTag = recPhotos.length > 1 ? ` (${recPhotos.length} รูป)` : '';
+              const isLatestCard = latestIndex.isLatest(item.record || item);
+              const thumb = thumbPhoto && isLatestCard
                 ? buildPhotoImgTag(thumbPhoto, 'รูปอุปกรณ์', 'loading="lazy"')
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
@@ -3471,8 +3605,8 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      ${hasEquipPhoto ? ' • 📷 มีรูปแนบ' : ''}
-                      ${item.PhotoAfterRepair ? ' • 🛠️ รูปหลังแก้ไข' : ''}
+                      ${thumbPhoto ? (isLatestCard ? ` • 📷 รูปล่าสุด${photoCountTag}` : ` • 🔗 ลิงก์รูปย้อนหลัง${photoCountTag}`) : ''}
+                      ${item.PhotoAfterRepair && isLatestCard ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -3528,9 +3662,11 @@ function renderBrowseView(cat, isLoading) {
           ${sliced
             .map((item) => {
               const effectiveSt = getEffectiveStatus(item);
-              const thumbPhoto = item.PhotoAfterRepair || item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04;
-              const hasEquipPhoto = Boolean(item.PhotoEqiupment || item.Photo02 || item.Photo03 || item.Photo04);
-              const thumb = thumbPhoto
+              const recPhotos = getRecordPhotoValues(item);
+              const thumbPhoto = item.PhotoAfterRepair || (recPhotos[0] && recPhotos[0].url) || '';
+              const photoCountTag = recPhotos.length > 1 ? ` (${recPhotos.length} รูป)` : '';
+              const isLatestCard = latestIndex.isLatest(item);
+              const thumb = thumbPhoto && isLatestCard
                 ? buildPhotoImgTag(thumbPhoto, 'รูปอุปกรณ์', 'loading="lazy"')
                 : `<img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />`;
               return `
@@ -3546,8 +3682,8 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      ${hasEquipPhoto ? ' • 📷 มีรูปแนบ' : ''}
-                      ${item.PhotoAfterRepair ? ' • 🛠️ รูปหลังแก้ไข' : ''}
+                      ${thumbPhoto ? (isLatestCard ? ` • 📷 รูปล่าสุด${photoCountTag}` : ` • 🔗 ลิงก์รูปย้อนหลัง${photoCountTag}`) : ''}
+                      ${item.PhotoAfterRepair && isLatestCard ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
                   </div>
                   <div style="color:var(--emerald-600);font-size:1.3rem;font-weight:700;">›</div>
@@ -3849,6 +3985,10 @@ async function renderDetailScreen(catId, recordId) {
   }
 
   const photoFields = cat.fields.filter((f) => f.type === 'photo');
+  const latestIndex = buildEquipmentLatestIndex(cat, effectiveList);
+  const latestForEquip = latestIndex.getLatestFor(record);
+  const isLatestForEquip = latestIndex.isLatest(record);
+  const olderPhotoRecords = latestIndex.getOlderPhotoRecords(record);
 
   const rowsHtml = cat.fields
     .map((f) => {
@@ -3858,6 +3998,10 @@ async function renderDetailScreen(catId, recordId) {
       if (f.type === 'photo') {
         const rawPhoto = String(record[f.key] || '').trim();
         if (!rawPhoto) {
+          // For multi-photo categories (e.g. Fire Pump 10 slots), avoid spamming empty rows for Photo02..Photo10
+          if (photoFields.length > 2 && f.key !== 'PhotoEqiupment' && f.key !== 'PhotoAfterRepair') {
+            return '';
+          }
           return `
             <div class="detail-row">
               <div class="detail-label">📷 ${escapeHtml(f.label)}</div>
@@ -3865,8 +4009,18 @@ async function renderDetailScreen(catId, recordId) {
             </div>
           `;
         }
+        if (!isLatestForEquip) {
+          return `
+            <div class="detail-row">
+              <div class="detail-label">🔗 ${escapeHtml(f.label)} <span class="photo-history-tag">ย้อนหลัง</span></div>
+              <div class="detail-value">
+                ${buildPhotoLinkHtml(rawPhoto, `เปิดดู${f.label}`)}
+              </div>
+            </div>
+          `;
+        }
         const photoSrc = normalizePhotoUrl(rawPhoto);
-        const isExternal = /^https?:\/\//i.test(photoSrc);
+        const viewUrl = getPhotoViewLinkUrl(rawPhoto);
         return `
           <div class="detail-row">
             <div class="detail-label">📷 ${escapeHtml(f.label)}</div>
@@ -3875,7 +4029,7 @@ async function renderDetailScreen(catId, recordId) {
                 ${buildPhotoImgTag(rawPhoto, f.label)}
                 <div class="detail-photo-cap">🔍 คลิกเพื่อดูรูปขยาย</div>
               </div>
-              ${isExternal ? `<a href="${escapeHtml(photoSrc)}" target="_blank" rel="noopener noreferrer" class="detail-photo-link">เปิดรูปเต็ม ↗</a>` : ''}
+              ${viewUrl ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noopener noreferrer" class="detail-photo-link">เปิดรูปเต็ม ↗</a>` : ''}
             </div>
           </div>
         `;
@@ -3905,22 +4059,67 @@ async function renderDetailScreen(catId, recordId) {
 
   const photosWithValue = photoFields.filter((f) => String(record[f.key] || '').trim());
   const photosHtml = photosWithValue.length
+    ? isLatestForEquip
+      ? `
+        <div class="detail-card">
+          <div class="detail-row" style="border-bottom:1px solid var(--border);">
+            <div class="detail-label">📷 รูปถ่ายครั้งล่าสุด (${photosWithValue.length} รูป) — คลิกที่รูปเพื่อขยาย</div>
+          </div>
+          <div class="detail-photo-grid">
+            ${photosWithValue
+              .map((f) => {
+                const photoSrc = normalizePhotoUrl(record[f.key]);
+                return `
+                  <div class="detail-photo-box" data-lightbox="${escapeHtml(photoSrc)}" data-caption="${escapeHtml(f.label)}" role="button" tabindex="0">
+                    ${buildPhotoImgTag(record[f.key], f.label)}
+                    <div class="detail-photo-cap">${escapeHtml(f.label)}</div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : `
+        <div class="detail-card">
+          <div class="detail-row" style="border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="detail-label">🔗 รูปถ่ายย้อนหลัง (${photosWithValue.length} รูป) — เก็บเป็นลิงก์ (แสดงรูปเฉพาะครั้งล่าสุด)</div>
+            ${
+              latestForEquip
+                ? `<button type="button" class="btn btn-mint btn-sm" id="btn-jump-latest" data-jump-id="${escapeHtml(latestForEquip.ID)}">ดูครั้งล่าสุด (${escapeHtml(latestForEquip.InspectDate || `#${latestForEquip.ID}`)}) ›</button>`
+                : ''
+            }
+          </div>
+          <div class="photo-history-list">
+            <div class="photo-history-links">
+              ${photosWithValue.map((f) => buildPhotoLinkHtml(record[f.key], f.label)).join('')}
+            </div>
+          </div>
+        </div>
+      `
+    : '';
+
+  const olderPhotosHtml = olderPhotoRecords.length
     ? `
       <div class="detail-card">
         <div class="detail-row" style="border-bottom:1px solid var(--border);">
-          <div class="detail-label">📷 รูปถ่ายที่แนบ (${photosWithValue.length} รูป) — คลิกที่รูปเพื่อขยาย</div>
+          <div class="detail-label">🔗 ลิงก์รูปถ่ายย้อนหลังของอุปกรณ์นี้ (${olderPhotoRecords.length} รอบตรวจก่อนหน้า)</div>
         </div>
-        <div class="detail-photo-grid">
-          ${photosWithValue
-            .map((f) => {
-              const photoSrc = normalizePhotoUrl(record[f.key]);
-              return `
-                <div class="detail-photo-box" data-lightbox="${escapeHtml(photoSrc)}" data-caption="${escapeHtml(f.label)}" role="button" tabindex="0">
-                  ${buildPhotoImgTag(record[f.key], f.label)}
-                  <div class="detail-photo-cap">${escapeHtml(f.label)}</div>
-                </div>
-              `;
-            })
+        <div class="photo-history-list">
+          ${olderPhotoRecords
+            .map(
+              (entry) => `
+            <div class="photo-history-item">
+              <div class="photo-history-meta">
+                <span>📅 ${escapeHtml(entry.record.InspectDate || '-')} ${entry.record.InspectorName ? `• 👤 ${escapeHtml(entry.record.InspectorName)}` : ''}</span>
+                <button type="button" class="photo-history-rec-btn" data-jump-id="${escapeHtml(entry.record.ID)}">ดูรายการ #${escapeHtml(entry.record.ID)} ›</button>
+              </div>
+              <div class="photo-history-links">
+                ${entry.photos.map((p) => buildPhotoLinkHtml(p.rawUrl, p.label)).join('')}
+              </div>
+            </div>
+          `
+            )
             .join('')}
         </div>
       </div>
@@ -3949,6 +4148,8 @@ async function renderDetailScreen(catId, recordId) {
     <div class="detail-card">
       ${rowsHtml}
     </div>
+
+    ${olderPhotosHtml}
 
     <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
       <button type="button" class="btn btn-outline" id="btn-back-list">‹ กลับหน้ารายการ</button>
@@ -4025,6 +4226,10 @@ async function renderDetailScreen(catId, recordId) {
 
   appEl.querySelectorAll('[data-lightbox]').forEach((box) => {
     box.addEventListener('click', () => openPhotoLightbox(box.dataset.lightbox, box.dataset.caption));
+  });
+
+  appEl.querySelectorAll('[data-jump-id]').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(`#/cat/${cat.id}/detail/${btn.dataset.jumpId}`));
   });
 }
 
@@ -4243,6 +4448,39 @@ async function renderFormScreen(catId, mode, recordId = null) {
     </datalist>
   `;
 
+  const equipPhotoFields = cat.fields.filter((f) => f.type === 'photo' && f.key !== 'PhotoAfterRepair');
+  const hasMultiEquipPhotos = equipPhotoFields.length > 1;
+  const firstEquipPhotoKey = equipPhotoFields[0] ? equipPhotoFields[0].key : '';
+  const nonPhotoOrAfterFieldsHtml = [];
+  let multiPhotoGridRendered = false;
+
+  cat.fields.forEach((f) => {
+    if (hasMultiEquipPhotos && f.type === 'photo' && f.key !== 'PhotoAfterRepair') {
+      if (!multiPhotoGridRendered && f.key === firstEquipPhotoKey) {
+        multiPhotoGridRendered = true;
+        nonPhotoOrAfterFieldsHtml.push(`
+          <div class="multi-photo-section">
+            <div class="multi-photo-header">
+              <div>
+                <div class="field-label" style="margin:0;">📷 รูปถ่ายอุปกรณ์ (แนบได้สูงสุด ${equipPhotoFields.length} รูป)</div>
+                <div id="multi-photo-count" style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">แนบแล้ว 0 / ${equipPhotoFields.length} รูป</div>
+              </div>
+              <label class="btn btn-emerald btn-sm" style="margin:0;">
+                🖼️ เลือกหลายรูปพร้อมกัน
+                <input type="file" accept="image/*" multiple id="multi-photo-input" style="display:none;" />
+              </label>
+            </div>
+            <div class="multi-photo-grid">
+              ${equipPhotoFields.map(renderFieldHtml).join('')}
+            </div>
+          </div>
+        `);
+      }
+      return;
+    }
+    nonPhotoOrAfterFieldsHtml.push(renderFieldHtml(f));
+  });
+
   const contentHtml = `
     <div class="form-helper-bar">
       <span style="font-size:0.84rem;color:var(--emerald-900);font-weight:500;">
@@ -4253,7 +4491,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
 
     <form id="inspection-form" class="form-card" novalidate>
       ${masterDatalistHtml}
-      ${cat.fields.map(renderFieldHtml).join('')}
+      ${nonPhotoOrAfterFieldsHtml.join('')}
 
       <div style="display:flex;gap:10px;padding-top:8px;">
         <button type="button" class="btn btn-outline" id="btn-bottom-cancel" style="flex:1;">ยกเลิก</button>
@@ -4424,6 +4662,13 @@ async function renderFormScreen(catId, mode, recordId = null) {
     });
   });
 
+  const updateMultiPhotoCounter = () => {
+    const cntEl = document.getElementById('multi-photo-count');
+    if (!cntEl) return;
+    const filled = equipPhotoFields.filter((f) => String(formValues[f.key] || '').trim()).length;
+    cntEl.textContent = `แนบแล้ว ${filled} / ${equipPhotoFields.length} รูป`;
+  };
+
   function bindPhotoBox(fieldKey) {
     const box = appEl.querySelector(`[data-photo-box="${CSS.escape(fieldKey)}"]`);
     if (!box) return;
@@ -4453,7 +4698,8 @@ async function renderFormScreen(catId, mode, recordId = null) {
       if (!file) return;
       try {
         showToast('กำลังย่อขนาดรูปภาพ...', 'info');
-        const compressed = await compressImageFile(file, 800, 0.72);
+        const q = equipPhotoFields.length >= 5 ? 0.68 : 0.72;
+        const compressed = await compressImageFile(file, 800, q);
         formValues[fieldKey] = compressed;
         if (isAfterRepair) {
           formValues.Status = 'แก้ไขเสร็จ';
@@ -4463,6 +4709,7 @@ async function renderFormScreen(catId, mode, recordId = null) {
           showToast('แนบรูปภาพเรียบร้อยแล้ว', 'success');
         }
         bindPhotoBox(fieldKey);
+        updateMultiPhotoCounter();
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -4478,11 +4725,49 @@ async function renderFormScreen(catId, mode, recordId = null) {
       clearBtn.addEventListener('click', () => {
         formValues[fieldKey] = '';
         bindPhotoBox(fieldKey);
+        updateMultiPhotoCounter();
       });
     }
   }
 
   cat.fields.filter((f) => f.type === 'photo').forEach((f) => bindPhotoBox(f.key));
+  updateMultiPhotoCounter();
+
+  const multiPhotoInput = document.getElementById('multi-photo-input');
+  if (multiPhotoInput) {
+    multiPhotoInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const emptySlots = equipPhotoFields.filter((f) => !String(formValues[f.key] || '').trim());
+      if (emptySlots.length === 0) {
+        showToast(`แนบรูปครบ ${equipPhotoFields.length} รูปแล้ว (หากต้องการเปลี่ยนให้ลบรูปเดิมก่อน)`, 'info');
+        e.target.value = '';
+        return;
+      }
+      const toProcess = files.slice(0, emptySlots.length);
+      showToast(`กำลังย่อขนาดและแนบ ${toProcess.length} รูป...`, 'info');
+      let added = 0;
+      const q = equipPhotoFields.length >= 5 ? 0.68 : 0.72;
+      for (let i = 0; i < toProcess.length; i++) {
+        try {
+          const compressed = await compressImageFile(toProcess[i], 800, q);
+          const targetKey = emptySlots[i].key;
+          formValues[targetKey] = compressed;
+          bindPhotoBox(targetKey);
+          added += 1;
+        } catch {
+          // skip unreadable file
+        }
+      }
+      updateMultiPhotoCounter();
+      if (files.length > emptySlots.length) {
+        showToast(`แนบสำเร็จ ${added} รูป (ครบสูงสุด ${equipPhotoFields.length} รูปแล้ว)`, 'success');
+      } else {
+        showToast(`แนบสำเร็จ ${added} รูปเรียบร้อยแล้ว`, 'success');
+      }
+      e.target.value = '';
+    });
+  }
 
   const formEl = document.getElementById('inspection-form');
   const submitBtn = document.getElementById('btn-submit-form');
@@ -5007,15 +5292,14 @@ function openQrPrintModal(code, location) {
 
 function openPhotoLightbox(src, caption) {
   closeModal();
-  const normSrc = normalizePhotoUrl(src);
-  const isExternal = /^https?:\/\//i.test(normSrc);
+  const viewUrl = getPhotoViewLinkUrl(src);
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="lb-backdrop">
       <div class="modal-card" style="max-width:680px;">
         <div class="modal-header">
           <span>${escapeHtml(caption || 'รูปภาพ')}</span>
           <div style="display:flex;align-items:center;gap:8px;">
-            ${isExternal ? `<a href="${escapeHtml(normSrc)}" target="_blank" rel="noopener noreferrer" class="btn btn-mint btn-sm" style="text-decoration:none;">เปิดรูปเต็ม ↗</a>` : ''}
+            ${viewUrl ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-mint btn-sm" style="text-decoration:none;">เปิดรูปเต็ม ↗</a>` : ''}
             <button class="sidebar-close-btn" id="btn-close-lb" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
           </div>
         </div>

@@ -297,6 +297,12 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
         Photo02: matchedRec.Photo02 || '',
         Photo03: matchedRec.Photo03 || '',
         Photo04: matchedRec.Photo04 || '',
+        Photo05: matchedRec.Photo05 || '',
+        Photo06: matchedRec.Photo06 || '',
+        Photo07: matchedRec.Photo07 || '',
+        Photo08: matchedRec.Photo08 || '',
+        Photo09: matchedRec.Photo09 || '',
+        Photo10: matchedRec.Photo10 || '',
         PhotoAfterRepair: matchedRec.PhotoAfterRepair || ''
       });
     } else {
@@ -335,6 +341,12 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
       Photo02: rec.Photo02 || '',
       Photo03: rec.Photo03 || '',
       Photo04: rec.Photo04 || '',
+      Photo05: rec.Photo05 || '',
+      Photo06: rec.Photo06 || '',
+      Photo07: rec.Photo07 || '',
+      Photo08: rec.Photo08 || '',
+      Photo09: rec.Photo09 || '',
+      Photo10: rec.Photo10 || '',
       PhotoAfterRepair: rec.PhotoAfterRepair || ''
     });
   });
@@ -650,7 +662,9 @@ function shrinkDataUrlToLimit(dataUrl, maxChars = 30000) {
         [480, 0.55],
         [360, 0.48],
         [280, 0.4],
-        [220, 0.35]
+        [220, 0.35],
+        [180, 0.3],
+        [150, 0.28]
       ];
       for (const [maxW, q] of presets) {
         let { width, height } = img;
@@ -717,7 +731,7 @@ async function prepareDroppedFieldsWithPhotos(sentData, allowedHeaders, baseRema
   const baseLen = stripExtraPack(baseRemark || '').length + JSON.stringify(textFields).length + 120;
   const remaining = Math.max(0, 42000 - baseLen);
   const perPhotoBudget = Math.floor(remaining / dataUrlKeys.length);
-  if (perPhotoBudget >= 4000) {
+  if (perPhotoBudget >= 2400) {
     for (const k of dataUrlKeys) {
       const shrunk = await shrinkDataUrlToLimit(String(allMissing[k]), perPhotoBudget);
       if (shrunk) textFields[k] = shrunk;

@@ -92,7 +92,9 @@ var SHEET_SCHEMAS = {
     'ทดสอบเครื่องยนต์ดีเซล_30นาที', 'จำนวนชั่วโมง_Diesel_pump', 'Diesel_เริ่ม_ชม', 'Diesel_หยุด_ชม',
     'การทำงาน_Jockey_pump', 'Jockey_เริ่ม_psi', 'Jockey_หยุด_psi',
     'ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน', 'สภาพถังน้ำดับเพลิง_ทุก6เดือน', 'เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี',
-    'Status', 'Remark', 'InspectorName', 'ApproverName', 'ApprovedDate', 'PhotoEqiupment', 'PhotoAfterRepair', 'UpdatedAt'
+    'Status', 'Remark', 'InspectorName', 'ApproverName', 'ApprovedDate',
+    'PhotoEqiupment', 'Photo02', 'Photo03', 'Photo04', 'Photo05', 'Photo06', 'Photo07', 'Photo08', 'Photo09', 'Photo10',
+    'PhotoAfterRepair', 'UpdatedAt'
   ],
   'Deluge Valve': [
     'ID', 'Title', 'Location', 'InspectDate', 'InspectionCycle', 'GPS_location',
