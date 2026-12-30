@@ -243,96 +243,43 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
 
   const monthRecords = (records || []).filter((r) => extractYearMonth(r.InspectDate || r.UpdatedAt) === monthStr);
 
-  // Map latest inspection record in this month by normalized Title
-  // Also support Title|Location for duplicate EmIDs in SharePoint
-  const byTitleAndLoc = new Map();
-  const byTitle = new Map();
+  // Build master lookup purely to preserve plant/metadata when codes happen to match
+  const allMasterByTitleAndLoc = new Map();
+  const allMasterByTitle = new Map();
+  allCatMaster.forEach((m) => {
+    const t = String(m.Title || '').trim().toLowerCase();
+    const l = String(m.Location || '').trim().toLowerCase();
+    if (!t) return;
+    const tlKey = `${t}|${l}`;
+    if (!allMasterByTitleAndLoc.has(tlKey)) allMasterByTitleAndLoc.set(tlKey, m);
+    if (!allMasterByTitle.has(t)) allMasterByTitle.set(t, m);
+  });
+
+  // Count EVERY inspection recorded in this month (matching plantFilter) without requiring exact code match
+  const checkedItems = [];
+  const matchedMasterRefs = new Set();
 
   monthRecords.forEach((rec) => {
     const t = String(rec.Title || '').trim().toLowerCase();
     const l = String(rec.Location || '').trim().toLowerCase();
-    if (!t) return;
-    const tlKey = `${t}|${l}`;
-
-    const prevTL = byTitleAndLoc.get(tlKey);
-    if (!prevTL || String(rec.InspectDate || '') >= String(prevTL.InspectDate || '')) {
-      byTitleAndLoc.set(tlKey, rec);
-    }
-    const prevT = byTitle.get(t);
-    if (!prevT || String(rec.InspectDate || '') >= String(prevT.InspectDate || '')) {
-      byTitle.set(t, rec);
-    }
-  });
-
-  // Track ALL master record matches across both plants so ad-hoc items don't bleed into the wrong plant
-  const allMasterByTitle = new Map();
-  allCatMaster.forEach((m) => {
-    const t = String(m.Title || '').trim().toLowerCase();
-    if (t && !allMasterByTitle.has(t)) allMasterByTitle.set(t, m);
-  });
-
-  const checkedItems = [];
-  const uncheckedItems = [];
-  const matchedRecordIds = new Set();
-
-  masterItems.forEach((m) => {
-    const t = String(m.Title || '').trim().toLowerCase();
-    const l = String(m.Location || '').trim().toLowerCase();
-    const matchedRec = byTitleAndLoc.get(`${t}|${l}`) || byTitle.get(t) || null;
-    const itemPlant = inferPlant(m);
-    if (matchedRec) {
-      matchedRecordIds.add(String(matchedRec.ID));
-      checkedItems.push({
-        master: m,
-        record: matchedRec,
-        ID: matchedRec.ID,
-        Title: matchedRec.Title || m.Title,
-        Location: matchedRec.Location || m.Location,
-        EmType: m.EmType,
-        Plant: itemPlant,
-        InspectDate: matchedRec.InspectDate || '',
-        InspectorName: matchedRec.InspectorName || '',
-        Status: getEffectiveStatus(matchedRec),
-        PhotoEqiupment: matchedRec.PhotoEqiupment || '',
-        Photo02: matchedRec.Photo02 || '',
-        Photo03: matchedRec.Photo03 || '',
-        Photo04: matchedRec.Photo04 || '',
-        Photo05: matchedRec.Photo05 || '',
-        Photo06: matchedRec.Photo06 || '',
-        Photo07: matchedRec.Photo07 || '',
-        Photo08: matchedRec.Photo08 || '',
-        Photo09: matchedRec.Photo09 || '',
-        Photo10: matchedRec.Photo10 || '',
-        PhotoAfterRepair: matchedRec.PhotoAfterRepair || ''
-      });
-    } else {
-      uncheckedItems.push({
-        master: m,
-        Title: m.Title,
-        Location: m.Location || '',
-        EmType: m.EmType,
-        Plant: itemPlant,
-        Status: m.Status || 'ปกติ'
-      });
-    }
-  });
-
-  // Include ad-hoc inspections recorded this month that are not in masterItems
-  monthRecords.forEach((rec) => {
-    if (matchedRecordIds.has(String(rec.ID))) return;
-    const t = String(rec.Title || '').trim().toLowerCase();
-    const masterOwner = allMasterByTitle.get(t);
-    const recPlant = masterOwner ? inferPlant(masterOwner) : inferPlant(rec);
+    const matchedMaster =
+      (t && allMasterByTitleAndLoc.get(`${t}|${l}`)) ||
+      (t && allMasterByTitle.get(t)) ||
+      null;
+    const recPlant = matchedMaster ? inferPlant(matchedMaster) : inferPlant(rec);
     if (normPlant !== 'all' && recPlant !== normPlant) return;
-    if (masterOwner) return; // Belongs to a master item in the other plant
+
+    if (matchedMaster) {
+      matchedMasterRefs.add(matchedMaster);
+    }
 
     checkedItems.push({
-      master: null,
+      master: matchedMaster,
       record: rec,
       ID: rec.ID,
-      Title: rec.Title || '(ไม่ระบุรหัส)',
-      Location: rec.Location || '',
-      EmType: '',
+      Title: rec.Title || (matchedMaster && matchedMaster.Title) || '(ไม่ระบุรหัส)',
+      Location: rec.Location || (matchedMaster && matchedMaster.Location) || '',
+      EmType: (matchedMaster && matchedMaster.EmType) || rec.EmType || '',
       Plant: recPlant,
       InspectDate: rec.InspectDate || '',
       InspectorName: rec.InspectorName || '',
@@ -351,12 +298,28 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     });
   });
 
+  // Count-based monthly tracking: checkedCount + uncheckedCount = totalMaster (no exact-code matching required)
   const checkedCount = checkedItems.length;
-  const uncheckedCount = uncheckedItems.length;
-  const totalTarget = masterItems.length > 0 ? masterItems.length : checkedCount;
-  const completedMaster = masterItems.length - uncheckedCount;
-  const progressPct = masterItems.length > 0
-    ? Math.round((completedMaster / masterItems.length) * 100)
+  const totalMaster = masterItems.length;
+  const uncheckedCount = Math.max(0, totalMaster - checkedCount);
+
+  const unmatchedMasters = masterItems.filter((m) => !matchedMasterRefs.has(m));
+  const fallbackMasters = masterItems.filter((m) => matchedMasterRefs.has(m));
+  const remainingMasters = [...unmatchedMasters, ...fallbackMasters].slice(0, uncheckedCount);
+
+  const uncheckedItems = remainingMasters.map((m) => ({
+    master: m,
+    Title: m.Title,
+    Location: m.Location || '',
+    EmType: m.EmType,
+    Plant: inferPlant(m),
+    Status: m.Status || 'ปกติ'
+  }));
+
+  const totalTarget = totalMaster > 0 ? totalMaster : checkedCount;
+  const completedMaster = Math.min(totalMaster, checkedCount);
+  const progressPct = totalMaster > 0
+    ? Math.min(100, Math.round((completedMaster / totalMaster) * 100))
     : checkedCount > 0 ? 100 : 0;
 
   const fixedCount = checkedItems.filter((c) => isRecordFixed(c)).length;
@@ -368,7 +331,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     monthRecords,
     checkedItems,
     uncheckedItems,
-    totalMaster: masterItems.length,
+    totalMaster,
     totalTarget,
     checkedCount,
     uncheckedCount,

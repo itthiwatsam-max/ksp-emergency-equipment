@@ -1736,6 +1736,26 @@ html {
   object-fit: cover;
 }
 
+.freq-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  white-space: nowrap;
+}
+
+.mp-pill.freq {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
 /* ==================== FORM SCREEN ==================== */
 .form-helper-bar {
   background: var(--emerald-100);
