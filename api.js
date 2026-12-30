@@ -676,6 +676,8 @@ function shrinkDataUrlToLimit(dataUrl, maxChars = 30000) {
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         const out = canvas.toDataURL('image/jpeg', q);
         if (out.length <= maxChars) {
@@ -703,7 +705,7 @@ function findDroppedFieldsByHeaders(sentData, allowedHeaders, allowDataUrl = fal
     if (v === undefined || v === null) return;
     const strVal = String(v).trim();
     if (!strVal) return;
-    if (!allowDataUrl && strVal.startsWith('data:image/') && strVal.length > 2000) return;
+    if (!allowDataUrl && strVal.startsWith('data:image/') && strVal.length > 10000) return;
     if (!headerSet.has(k)) {
       dropped[k] = v;
       count += 1;
@@ -719,7 +721,7 @@ async function prepareDroppedFieldsWithPhotos(sentData, allowedHeaders, baseRema
   const dataUrlKeys = [];
   Object.keys(allMissing).forEach((k) => {
     const val = String(allMissing[k] || '');
-    if (val.startsWith('data:image/') && val.length > 2000) {
+    if (val.startsWith('data:image/') && val.length > 10000) {
       dataUrlKeys.push(k);
     } else {
       textFields[k] = allMissing[k];
@@ -822,7 +824,14 @@ export async function createRecord(sheetName, data) {
     const preDropped = knownHeaders ? findDroppedFieldsByHeaders(cleanData, knownHeaders) : null;
     const payloadToSend = preDropped
       ? { ...cleanData, Remark: packRemarkWithExtras(cleanData.Remark || '', preDropped) }
-      : cleanData;
+      : { ...cleanData };
+    if (preDropped) {
+      Object.keys(preDropped).forEach((k) => {
+        if (k.endsWith('Signature') && String(payloadToSend[k] || '').startsWith('data:image/')) {
+          delete payloadToSend[k];
+        }
+      });
+    }
 
     created = await remotePost(conn, { action: 'create', sheet: sheetName, data: payloadToSend });
 
@@ -830,6 +839,9 @@ export async function createRecord(sheetName, data) {
     const resolvedData = { ...cleanData };
     if (created && typeof created === 'object') {
       Object.keys(created).forEach((k) => {
+        if (k.endsWith('Signature') && String(cleanData[k] || '').startsWith('data:image/') && String(cleanData[k]).length <= 10000) {
+          return;
+        }
         const cv = created[k];
         if (typeof cv === 'string' && cv.trim() && String(cleanData[k] || '').startsWith('data:image/')) {
           resolvedData[k] = cv.trim();
@@ -915,7 +927,14 @@ export async function updateRecord(sheetName, id, data) {
       : null;
     const payloadToSend = preDropped
       ? { ...cleanData, Remark: packRemarkWithExtras(cleanData.Remark || '', preDropped) }
-      : cleanData;
+      : { ...cleanData };
+    if (preDropped) {
+      Object.keys(preDropped).forEach((k) => {
+        if (k.endsWith('Signature') && String(payloadToSend[k] || '').startsWith('data:image/')) {
+          delete payloadToSend[k];
+        }
+      });
+    }
 
     updated = await remotePost(conn, { action: 'update', sheet: sheetName, id, data: payloadToSend });
     if (updated && typeof updated === 'object') {

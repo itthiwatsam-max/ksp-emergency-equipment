@@ -9,7 +9,7 @@ import {
   getCategoryById,
   getCategoryByEmType,
   matchesCategoryEmType
-} from './config.js?v=20261230b';
+} from './config.js?v=20261230c';
 
 import {
   detectConnectionMode,
@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261230b';
+} from './api.js?v=20261230c';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -416,7 +416,41 @@ function bindPlantFilterEvents(onPlantChange) {
 }
 
 /* ==================== PRINT / PDF REPORT GENERATORS ==================== */
-function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', onMountFn = null, isPaginated = false) {
+function loadExternalScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const existing = Array.from(document.scripts || []).find((s) => s.src === src);
+    if (existing) {
+      if (existing.dataset.loaded === '1') return resolve();
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('โหลดไลบรารีไม่สำเร็จ')), { once: true });
+      setTimeout(() => resolve(), 1500);
+      return;
+    }
+    const sc = document.createElement('script');
+    sc.src = src;
+    sc.async = true;
+    sc.onload = () => {
+      sc.dataset.loaded = '1';
+      resolve();
+    };
+    sc.onerror = () => reject(new Error('ไม่สามารถโหลดไลบรารีส่งออก PDF ได้ (ตรวจสอบอินเทอร์เน็ต)'));
+    document.head.appendChild(sc);
+  });
+}
+
+async function ensurePdfExportLibraries() {
+  if (typeof window.html2canvas !== 'function') {
+    await loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+  }
+  if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+    await loadExternalScriptOnce('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+  }
+  if (typeof window.html2canvas !== 'function' || !window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+    throw new Error('ไลบรารีสร้าง PDF ยังไม่พร้อมใช้งาน กรุณารอสักครู่แล้วลองใหม่');
+  }
+}
+
+function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', onMountFn = null, isPaginated = false, extraOpts = {}) {
   // Remove any previously open preview overlay
   const prevOverlay = document.getElementById('pdf-print-overlay');
   if (prevOverlay) prevOverlay.remove();
@@ -486,14 +520,43 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       color: #fff;
       border: none;
       border-radius: 999px;
-      padding: 8px 16px;
+      padding: 8px 14px;
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
     }
     .pdf-print-btn:hover { background: #107a4e; }
+    .pdf-print-btn:disabled,
+    .pdf-save-btn:disabled,
+    .pdf-export-btn:disabled { opacity: 0.65; cursor: wait; }
+    .pdf-save-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pdf-save-btn:hover { background: #1d4ed8; }
+    .pdf-export-btn {
+      background: #0f766e;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pdf-export-btn:hover { background: #115e59; }
     .pdf-close-btn {
       background: #e2e8f0;
       color: #1e293b;
@@ -501,7 +564,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       border-radius: 999px;
       padding: 8px 14px;
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
@@ -511,12 +574,24 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       color: #0f172a;
       border: 1px solid #cbd5e1;
       border-radius: 999px;
-      padding: 7px 12px;
+      padding: 7px 11px;
       font-family: inherit;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
+    }
+    #pdf-print-overlay.pdf-exporting .sig-placeholder,
+    #pdf-print-overlay.pdf-exporting .no-print {
+      display: none !important;
+    }
+    #pdf-print-overlay.pdf-exporting .dv-page,
+    #pdf-print-overlay.pdf-exporting .rpt-page {
+      box-shadow: none !important;
+    }
+    #pdf-print-overlay.pdf-exporting [contenteditable] {
+      outline: none !important;
+      background: transparent !important;
     }
     .pdf-zoom-btn.active {
       background: #e8f5ee;
@@ -560,9 +635,11 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       }
       .pdf-close-btn,
       .pdf-zoom-btn,
+      .pdf-save-btn,
+      .pdf-export-btn,
       .pdf-print-btn {
-        padding: 5px 11px;
-        font-size: 12px;
+        padding: 5px 10px;
+        font-size: 11.5px;
         line-height: 1.2;
       }
       .pdf-print-scroll {
@@ -640,6 +717,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
       : '💡 รายงานแนวนอน (A4 Landscape) • เซ็นชื่อหรือแก้ไขชื่อ/วันที่ <strong>แค่หน้าแรก</strong> ระบบจะคัดลอกไปทุกหน้าให้อัตโนมัติ'
     : '💡 ตรวจสอบข้อมูลก่อนพิมพ์หรือบันทึกเป็น PDF';
 
+  const hasSaveHandler = typeof extraOpts.onSave === 'function';
   const overlay = document.createElement('div');
   overlay.id = 'pdf-print-overlay';
   overlay.innerHTML = `
@@ -649,8 +727,10 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
         <div class="pdf-print-toolbar-hint">${hintText}</div>
       </div>
       <div class="pdf-print-toolbar-actions">
+        ${hasSaveHandler ? '<button type="button" class="pdf-save-btn" id="pdf-overlay-save" title="บันทึกข้อมูลและลายเซ็นลงระบบ">💾 บันทึก</button>' : ''}
+        <button type="button" class="pdf-export-btn" id="pdf-overlay-export-pdf" title="สร้างและดาวน์โหลด/แชร์เป็นไฟล์ PDF">📄 ส่งออก PDF</button>
         <button type="button" class="pdf-zoom-btn" id="pdf-overlay-zoom" title="สลับขนาดหน้ากระดาษให้พอดีจอ / 100%">🔍 พอดีจอ</button>
-        <button type="button" class="pdf-print-btn" id="pdf-overlay-print">🖨️ พิมพ์ / PDF</button>
+        <button type="button" class="pdf-print-btn" id="pdf-overlay-print" title="สั่งพิมพ์ผ่านเครื่องพิมพ์">🖨️ พิมพ์</button>
       </div>
     </div>
     <div class="pdf-print-scroll" id="pdf-print-scroll">
@@ -732,6 +812,7 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
     setTimeout(scheduleApplyZoom, 150);
   };
 
+  let didSaveAny = false;
   const closeOverlay = () => {
     if (zoomRafId) cancelAnimationFrame(zoomRafId);
     overlay.remove();
@@ -744,6 +825,9 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
     window.removeEventListener('orientationchange', onOrientationChange);
     window.removeEventListener('beforeprint', onBeforePrint);
     window.removeEventListener('afterprint', onAfterPrint);
+    if (didSaveAny && typeof extraOpts.onCloseAfterSave === 'function') {
+      extraOpts.onCloseAfterSave();
+    }
   };
 
   const onKeyDown = (e) => {
@@ -772,6 +856,133 @@ function openPrintableHtml(title, bodyHtml, landscape = false, extraHead = '', o
     window.print();
     setTimeout(scheduleApplyZoom, 300);
   });
+
+  const saveBtn = overlay.querySelector('#pdf-overlay-save');
+  if (saveBtn && hasSaveHandler) {
+    saveBtn.addEventListener('click', async () => {
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      const origLabel = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ กำลังบันทึก...';
+      try {
+        const res = await extraOpts.onSave(overlay);
+        if (res !== false) {
+          didSaveAny = true;
+        }
+      } catch (err) {
+        showToast(`บันทึกไม่สำเร็จ: ${err && err.message ? err.message : err}`, 'error');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = origLabel;
+      }
+    });
+  }
+
+  const exportPdfBtn = overlay.querySelector('#pdf-overlay-export-pdf');
+  if (exportPdfBtn) {
+    exportPdfBtn.addEventListener('click', async () => {
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      const origLabel = exportPdfBtn.textContent;
+      exportPdfBtn.disabled = true;
+      exportPdfBtn.textContent = '⏳ กำลังสร้าง PDF...';
+      try {
+        await ensurePdfExportLibraries();
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        overlay.classList.add('pdf-exporting');
+        resetZoomStyles();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+        const pageNodes = Array.from(sheetEl.querySelectorAll('.dv-page, .rpt-page'));
+        const targets = pageNodes.length > 0 ? pageNodes : [sheetEl];
+
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({
+          orientation: landscape ? 'landscape' : 'portrait',
+          unit: 'mm',
+          format: 'a4',
+          compress: true
+        });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const margin = 4;
+        const maxW = pageW - margin * 2;
+        const maxH = pageH - margin * 2;
+
+        for (let i = 0; i < targets.length; i++) {
+          const el = targets[i];
+          const canvas = await window.html2canvas(el, {
+            scale: 2,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: '#ffffff',
+            logging: false,
+            scrollX: 0,
+            scrollY: 0,
+            windowWidth: Math.max(el.scrollWidth, el.offsetWidth, 1050)
+          });
+          const imgData = canvas.toDataURL('image/jpeg', 0.92);
+          const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+          const drawW = canvas.width * ratio;
+          const drawH = canvas.height * ratio;
+          const x = (pageW - drawW) / 2;
+          const y = margin;
+          if (i > 0) pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', x, y, drawW, drawH, undefined, 'FAST');
+        }
+
+        const safeName = `${String(title || 'report').replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_').slice(0, 80)}.pdf`;
+        const pdfBlob = pdf.output('blob');
+
+        let exportedViaShare = false;
+        if (isMobileOrLine && typeof File === 'function' && navigator.share && navigator.canShare) {
+          try {
+            const pdfFile = new File([pdfBlob], safeName, { type: 'application/pdf' });
+            if (navigator.canShare({ files: [pdfFile] })) {
+              await navigator.share({ files: [pdfFile], title: safeName });
+              exportedViaShare = true;
+              showToast('ส่งออกไฟล์ PDF เรียบร้อยแล้ว', 'success');
+            }
+          } catch (shareErr) {
+            if (shareErr && shareErr.name === 'AbortError') {
+              exportedViaShare = true;
+            }
+          }
+        }
+
+        if (!exportedViaShare) {
+          const blobUrl = URL.createObjectURL(pdfBlob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = safeName;
+          link.rel = 'noopener';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          if (isMobileOrLine) {
+            // In-app webviews (e.g. LINE on iPad/iPhone) may ignore <a download>; open blob viewer as fallback
+            setTimeout(() => {
+              try { window.open(blobUrl, '_blank', 'noopener'); } catch {}
+            }, 250);
+          }
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+          showToast(`สร้างไฟล์ ${safeName} เรียบร้อยแล้ว`, 'success');
+        }
+      } catch (err) {
+        showToast(`ส่งออก PDF ไม่สำเร็จ: ${err && err.message ? err.message : err}`, 'error');
+      } finally {
+        overlay.classList.remove('pdf-exporting');
+        scheduleApplyZoom();
+        exportPdfBtn.disabled = false;
+        exportPdfBtn.textContent = origLabel;
+      }
+    });
+  }
 
   if (typeof onMountFn === 'function') {
     onMountFn(overlay);
@@ -836,9 +1047,51 @@ function formatThaiSlashDate(dateStr) {
   return `${parseInt(m[3], 10)}/${parseInt(m[2], 10)}/${beShort}`;
 }
 
+function parseThaiSlashDateToIso(dateStr, fallbackIso = '') {
+  const s = String(dateStr || '').trim();
+  if (!s) return fallbackIso;
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    let y = parseInt(iso[1], 10);
+    if (y > 2400) y -= 543;
+    return `${y}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  }
+  const dmy = s.match(/^(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{2,4})$/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, '0');
+    const mm = dmy[2].padStart(2, '0');
+    let y = parseInt(dmy[3], 10);
+    if (y < 100) {
+      y = y >= 40 ? 2500 + y - 543 : 2000 + y;
+    } else if (y > 2400) {
+      y -= 543;
+    }
+    return `${y}-${mm}-${dd}`;
+  }
+  return fallbackIso;
+}
+
+function compactSignatureDataUrl(sourceCanvasOrImg, maxW = 300, maxH = 120) {
+  try {
+    const sw = sourceCanvasOrImg.width || maxW;
+    const sh = sourceCanvasOrImg.height || maxH;
+    const scale = Math.min(1, maxW / sw, maxH / sh);
+    const dw = Math.max(1, Math.round(sw * scale));
+    const dh = Math.max(1, Math.round(sh * scale));
+    const c = document.createElement('canvas');
+    c.width = dw;
+    c.height = dh;
+    const cx = c.getContext('2d');
+    cx.drawImage(sourceCanvasOrImg, 0, 0, dw, dh);
+    return c.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
 function printDelugeValvePdf(cat, records, opts = {}) {
   const isBlank = Boolean(opts && opts.isBlank);
-  const list = Array.isArray(records) && records.length ? records : [{}];
+  const list = Array.isArray(records) && records.length ? records.map((r) => ({ ...r })) : [{}];
   const logoUrl = new URL('./images/ksp-spoon-logo.png', window.location.href).href;
   const diagramUrl = new URL('./images/deluge-valve-diagram.png', window.location.href).href;
 
@@ -884,11 +1137,11 @@ function printDelugeValvePdf(cat, records, opts = {}) {
           <div class="dv-meta-row">
             <div class="dv-meta-left">
               <span>พื้นที่ :</span>
-              <span class="dv-line-val" contenteditable="true">${escapeHtml(areaLabel)}</span>
+              <span class="dv-line-val" contenteditable="true" data-dv-field="Location">${escapeHtml(areaLabel)}</span>
             </div>
             <div class="dv-meta-right">
               <span>วันที่ :</span>
-              <span class="dv-line-val" contenteditable="true">${escapeHtml(inspDateStr)}</span>
+              <span class="dv-line-val" contenteditable="true" data-dv-field="InspectDate">${escapeHtml(inspDateStr)}</span>
             </div>
           </div>
 
@@ -916,8 +1169,8 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     <td class="center">1</td>
                     <td>
                       <div>การทำงานของระบบ Deluge Valve</div>
-                      <div class="dv-sub-psi">- System pressure <span class="dv-inline-val" contenteditable="true">${escapeHtml(sysPsi)}</span> psi</div>
-                      <div class="dv-sub-psi">- Supply pressure <span class="dv-inline-val" contenteditable="true">${escapeHtml(supPsi)}</span> psi</div>
+                      <div class="dv-sub-psi">- System pressure <span class="dv-inline-val" contenteditable="true" data-dv-field="System_pressure_psi">${escapeHtml(sysPsi)}</span> psi</div>
+                      <div class="dv-sub-psi">- Supply pressure <span class="dv-inline-val" contenteditable="true" data-dv-field="Supply_pressure_psi">${escapeHtml(supPsi)}</span> psi</div>
                     </td>
                     <td class="center">
                       <div class="dv-psi-mark">&nbsp;</div>
@@ -929,7 +1182,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                       <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1a" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(sysStatus)}</div>
                       <div class="dv-psi-mark dv-check-cell" data-dv-check-row="p1-1b" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(supStatus)}</div>
                     </td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_1">${escapeHtml(rec.Remark_p1_1 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">2</td>
@@ -939,7 +1192,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-2" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-2" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วาล์วเมนควบคุม_Control_valve'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_2">${escapeHtml(rec.Remark_p1_2 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">3</td>
@@ -949,21 +1202,21 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-3" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วาล์วสปริงเกอร์'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-3" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วาล์วสปริงเกอร์'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_3">${escapeHtml(rec.Remark_p1_3 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">4</td>
                     <td>สิ่งกีดขวางอุปกรณ์ระบบ Deluge Valve</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-4" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-4" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['สิ่งกีดขวางอุปกรณ์'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_4">${escapeHtml(rec.Remark_p1_4 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">5</td>
                     <td>ความสะอาดของอุปกรณ์ระบบ Deluge Valve</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-5" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ความสะอาดของอุปกรณ์'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-5" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ความสะอาดของอุปกรณ์'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_5">${escapeHtml(rec.Remark_p1_5 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">6</td>
@@ -973,7 +1226,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-6" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-6" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['โครงสร้างของท่อ_วาล์ว'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_6">${escapeHtml(rec.Remark_p1_6 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">7</td>
@@ -983,7 +1236,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-7" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-7" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['หัวกระจายน้ำดับเพลิง_Sprinkler'])}</td>
-                    <td class="dv-rmk-cell" contenteditable="true">${escapeHtml(rec.Sprinkler_Remark || '')}</td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Sprinkler_Remark">${escapeHtml(rec.Sprinkler_Remark || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">8</td>
@@ -993,7 +1246,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-8" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['วิธีการใช้'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-8" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['วิธีการใช้'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_8">${escapeHtml(rec.Remark_p1_8 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">9</td>
@@ -1003,7 +1256,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     </td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-9" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ป้ายสถานะวาล์ว'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p1-9" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ป้ายสถานะวาล์ว'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p1_9">${escapeHtml(rec.Remark_p1_9 || '')}</td>
                   </tr>
                 </tbody>
               </table>
@@ -1084,57 +1337,57 @@ function printDelugeValvePdf(cat, records, opts = {}) {
                     <td>กดปุ่มแจ้งเหตุเพลิงไหม้ (Manual pull)</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-1" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-1" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_1">${escapeHtml(rec.Remark_p2_1 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">2</td>
                     <td>ทำการรีเซตระบบ และวาล์ว</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-2" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-2" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec['ทำการรีเซตระบบและวาล์ว'])}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_2">${escapeHtml(rec.Remark_p2_2 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">3</td>
                     <td>ทำการทดสอบ Main Drain Test (D)</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-3" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Main_Drain_Test)}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-3" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Main_Drain_Test)}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_3">${escapeHtml(rec.Remark_p2_3 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">4</td>
                     <td>ทำการทดสอบ Alarm Test (G)</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-4" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Alarm_Test)}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-4" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Alarm_Test)}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_4">${escapeHtml(rec.Remark_p2_4 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">5</td>
                     <td>ทำการทดสอบ Water Level (E)</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-5" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Water_Level_Test)}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-5" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Water_Level_Test)}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_5">${escapeHtml(rec.Remark_p2_5 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">6</td>
                     <td>ทำการทดสอบ Partial Operational Trip Test (B 1-2%+D)</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-6" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Partial_Operational_Trip_Test)}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-6" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Partial_Operational_Trip_Test)}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_6">${escapeHtml(rec.Remark_p2_6 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center">7</td>
                     <td>ทำการทดสอบ Full Operational Trip Test</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-7" data-dv-check-col="ok" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${chkOk(rec.Full_Operational_Trip_Test)}</td>
                     <td class="center dv-check-cell" data-dv-check-row="p2-7" data-dv-check-col="ng" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${chkNg(rec.Full_Operational_Trip_Test)}</td>
-                    <td contenteditable="true"></td>
+                    <td class="dv-rmk-cell" contenteditable="true" data-dv-field="Remark_p2_7">${escapeHtml(rec.Remark_p2_7 || '')}</td>
                   </tr>
                   <tr>
                     <td class="center" style="vertical-align:top;">8</td>
                     <td colspan="4" class="dv-fault-cell">
                       <div style="font-weight:700;">ตรวจสอบหาข้อผิดพลาดและแก้ปัญหา</div>
-                      <div class="dv-fault-line"><strong>8.1 ลักษณะปัญหาที่เจอ :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Description || '')}</span></div>
-                      <div class="dv-fault-line"><strong>8.2 ตำแหน่งของข้อผิดพลาด :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Location || '')}</span></div>
-                      <div class="dv-fault-line"><strong>8.3 การแก้ไขปัญหา :</strong> <span contenteditable="true">${escapeHtml(rec.Fault_Resolution || '')}</span></div>
+                      <div class="dv-fault-line"><strong>8.1 ลักษณะปัญหาที่เจอ :</strong> <span contenteditable="true" data-dv-field="Fault_Description">${escapeHtml(rec.Fault_Description || '')}</span></div>
+                      <div class="dv-fault-line"><strong>8.2 ตำแหน่งของข้อผิดพลาด :</strong> <span contenteditable="true" data-dv-field="Fault_Location">${escapeHtml(rec.Fault_Location || '')}</span></div>
+                      <div class="dv-fault-line"><strong>8.3 การแก้ไขปัญหา :</strong> <span contenteditable="true" data-dv-field="Fault_Resolution">${escapeHtml(rec.Fault_Resolution || '')}</span></div>
                     </td>
                   </tr>
                 </tbody>
@@ -1498,8 +1751,28 @@ function printDelugeValvePdf(cat, records, opts = {}) {
     </div>
   `;
 
+  const SIG_FIELD_MAP = {
+    inspection: 'InspectionSignature',
+    verify: 'VerifySignature',
+    approval: 'ApprovalSignature'
+  };
+  const activeSignatures = {
+    inspection: '',
+    verify: '',
+    approval: ''
+  };
+  const SIG_PREFIX = 'em_equip_report_sig_v1_';
+  ['inspection', 'verify', 'approval'].forEach((role) => {
+    const fieldKey = SIG_FIELD_MAP[role];
+    const fromRec = list.map((r) => String((r && r[fieldKey]) || '').trim()).find(Boolean) || '';
+    if (fromRec) {
+      activeSignatures[role] = fromRec;
+    } else if (!isBlank) {
+      try { activeSignatures[role] = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+    }
+  });
+
   const onMountDeluge = (overlay) => {
-    const SIG_PREFIX = 'em_equip_report_sig_v1_';
     const NAME_PREFIX = 'em_equip_report_signer_v1_';
     const LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
     let activeRole = null;
@@ -1535,15 +1808,14 @@ function printDelugeValvePdf(cat, records, opts = {}) {
       });
     });
 
-    const renderAllSlots = (role, forceEmpty = false) => {
+    const renderAllSlots = (role) => {
       const slots = overlay.querySelectorAll(`[data-sig-slot="${role}"]`);
-      let saved = '';
-      if (!forceEmpty) {
-        try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
-      }
+      const fieldKey = SIG_FIELD_MAP[role];
       slots.forEach((slot, idx) => {
+        const pageRec = list[idx] || {};
+        const saved = activeSignatures[role] || String(pageRec[fieldKey] || '').trim();
         if (saved) {
-          slot.innerHTML = `<img src="${saved}" alt="Signature" />`;
+          slot.innerHTML = buildPhotoImgTag(saved, 'Signature');
         } else {
           slot.innerHTML = `<span class="sig-placeholder">${idx === 0 ? 'แตะเพื่อเซ็นชื่อ' : 'ซิงก์หน้าแรก'}</span>`;
         }
@@ -1557,7 +1829,7 @@ function printDelugeValvePdf(cat, records, opts = {}) {
     };
 
     ['inspection', 'verify', 'approval'].forEach((role) => {
-      renderAllSlots(role, isBlank);
+      renderAllSlots(role);
       const nameEls = overlay.querySelectorAll(`[data-signer-name="${role}"]`);
       nameEls.forEach((nameEl) => {
         nameEl.addEventListener('blur', () => {
@@ -1628,6 +1900,9 @@ function printDelugeValvePdf(cat, records, opts = {}) {
     });
     overlay.querySelector('#sig-remove-btn').addEventListener('click', () => {
       if (!activeRole) return;
+      activeSignatures[activeRole] = '';
+      const fk = SIG_FIELD_MAP[activeRole];
+      list.forEach((r) => { r[fk] = ''; });
       try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
       renderAllSlots(activeRole);
       backdrop.classList.remove('open');
@@ -1635,7 +1910,10 @@ function printDelugeValvePdf(cat, records, opts = {}) {
     overlay.querySelector('#sig-save-btn').addEventListener('click', () => {
       if (!activeRole) return;
       if (hasDrawn) {
-        const dataUrl = canvas.toDataURL('image/png');
+        const dataUrl = compactSignatureDataUrl(canvas, 300, 120) || canvas.toDataURL('image/png');
+        activeSignatures[activeRole] = dataUrl;
+        const fk = SIG_FIELD_MAP[activeRole];
+        list.forEach((r) => { r[fk] = dataUrl; });
         try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
         renderAllSlots(activeRole);
       }
@@ -1646,13 +1924,197 @@ function printDelugeValvePdf(cat, records, opts = {}) {
       if (!f || !activeRole) return;
       const reader = new FileReader();
       reader.onload = () => {
-        try { localStorage.setItem(SIG_PREFIX + activeRole, reader.result); } catch (e) {}
-        renderAllSlots(activeRole);
-        backdrop.classList.remove('open');
+        const img = new Image();
+        img.onload = () => {
+          const compact = compactSignatureDataUrl(img, 300, 120) || reader.result;
+          activeSignatures[activeRole] = compact;
+          const fk = SIG_FIELD_MAP[activeRole];
+          list.forEach((r) => { r[fk] = compact; });
+          try { localStorage.setItem(SIG_PREFIX + activeRole, compact); } catch (e) {}
+          renderAllSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.onerror = () => {
+          activeSignatures[activeRole] = reader.result;
+          try { localStorage.setItem(SIG_PREFIX + activeRole, reader.result); } catch (e) {}
+          renderAllSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.src = reader.result;
       };
       reader.readAsDataURL(f);
       ev.target.value = '';
     });
+  };
+
+  const CHECK_ROW_FIELD_MAP = [
+    ['p1-1a', 'System_pressure_status'],
+    ['p1-1b', 'Supply_pressure_status'],
+    ['p1-2', 'วาล์วเมนควบคุม_Control_valve'],
+    ['p1-3', 'วาล์วสปริงเกอร์'],
+    ['p1-4', 'สิ่งกีดขวางอุปกรณ์'],
+    ['p1-5', 'ความสะอาดของอุปกรณ์'],
+    ['p1-6', 'โครงสร้างของท่อ_วาล์ว'],
+    ['p1-7', 'หัวกระจายน้ำดับเพลิง_Sprinkler'],
+    ['p1-8', 'วิธีการใช้'],
+    ['p1-9', 'ป้ายสถานะวาล์ว'],
+    ['p2-1', 'กดปุ่มแจ้งเหตุเพลิงไหม้_Manual_pull'],
+    ['p2-2', 'ทำการรีเซตระบบและวาล์ว'],
+    ['p2-3', 'Main_Drain_Test'],
+    ['p2-4', 'Alarm_Test'],
+    ['p2-5', 'Water_Level_Test'],
+    ['p2-6', 'Partial_Operational_Trip_Test'],
+    ['p2-7', 'Full_Operational_Trip_Test']
+  ];
+
+  const cleanEditableVal = (raw) => {
+    const s = String(raw || '').replace(/\u00a0/g, ' ').trim();
+    return /^\.{3,}$/.test(s) ? '' : s;
+  };
+
+  const onSaveDeluge = async (overlay) => {
+    const pageEls = Array.from(overlay.querySelectorAll('.dv-page'));
+    let savedCount = 0;
+
+    for (let idx = 0; idx < pageEls.length; idx++) {
+      const pageEl = pageEls[idx];
+      const orig = list[idx] || {};
+      const isExistingReal = Boolean(orig.ID && !orig._bundled && !orig._simulated);
+
+      const getFieldText = (key) => {
+        const el = pageEl.querySelector(`[data-dv-field="${key}"]`);
+        return el ? cleanEditableVal(el.textContent) : '';
+      };
+
+      const readCheck = (rowKey) => {
+        const okEl = pageEl.querySelector(`[data-dv-check-row="${rowKey}"][data-dv-check-col="ok"]`);
+        const ngEl = pageEl.querySelector(`[data-dv-check-row="${rowKey}"][data-dv-check-col="ng"]`);
+        if (okEl && okEl.textContent.trim()) return 'ปกติ';
+        if (ngEl && ngEl.textContent.trim()) return 'ผิดปกติ';
+        return '';
+      };
+
+      let selectedCycle = '';
+      pageEl.querySelectorAll('[data-dv-cycle]').forEach((optEl) => {
+        const box = optEl.querySelector('.dv-box');
+        if (box && box.textContent === '☑') {
+          selectedCycle = optEl.getAttribute('data-dv-cycle') || '';
+        }
+      });
+
+      const locVal = getFieldText('Location') || orig.Location || orig.Title || `Deluge valve No.${idx + 1}`;
+      const inspDateRaw = getFieldText('InspectDate');
+      const sigInspDateEl = pageEl.querySelector('[data-sync-field="date_inspection"]');
+      const sigVerDateEl = pageEl.querySelector('[data-sync-field="date_verify"]');
+      const sigAppDateEl = pageEl.querySelector('[data-sync-field="date_approval"]');
+      const inspNameEl = pageEl.querySelector('[data-signer-name="inspection"]');
+      const verNameEl = pageEl.querySelector('[data-signer-name="verify"]');
+      const appNameEl = pageEl.querySelector('[data-signer-name="approval"]');
+
+      const inspDateIso = parseThaiSlashDateToIso(
+        inspDateRaw || (sigInspDateEl ? sigInspDateEl.textContent : ''),
+        orig.InspectDate || getDefaultInspectDateForMonth(state.selectedMonth)
+      );
+      const verDateIso = parseThaiSlashDateToIso(sigVerDateEl ? sigVerDateEl.textContent : '', orig.VerifiedDate || '');
+      const appDateIso = parseThaiSlashDateToIso(sigAppDateEl ? sigAppDateEl.textContent : '', orig.ApprovedDate || '');
+
+      const checksObj = {};
+      let hasAnyCheck = false;
+      let hasAbnormal = false;
+      CHECK_ROW_FIELD_MAP.forEach(([rowKey, fieldKey]) => {
+        const val = readCheck(rowKey);
+        checksObj[fieldKey] = val;
+        if (val) hasAnyCheck = true;
+        if (val === 'ผิดปกติ') hasAbnormal = true;
+      });
+
+      const sysPsi = getFieldText('System_pressure_psi');
+      const supPsi = getFieldText('Supply_pressure_psi');
+      const sprinklerRemark = getFieldText('Sprinkler_Remark');
+      const faultDesc = getFieldText('Fault_Description');
+      const faultLoc = getFieldText('Fault_Location');
+      const faultRes = getFieldText('Fault_Resolution');
+
+      const extraRemarks = {};
+      let hasExtraRemark = false;
+      ['Remark_p1_1', 'Remark_p1_2', 'Remark_p1_3', 'Remark_p1_4', 'Remark_p1_5', 'Remark_p1_6', 'Remark_p1_8', 'Remark_p1_9', 'Remark_p2_1', 'Remark_p2_2', 'Remark_p2_3', 'Remark_p2_4', 'Remark_p2_5', 'Remark_p2_6', 'Remark_p2_7'].forEach((rk) => {
+        const v = getFieldText(rk);
+        extraRemarks[rk] = v;
+        if (v) hasExtraRemark = true;
+      });
+
+      const inspSig = activeSignatures.inspection || String(orig.InspectionSignature || '').trim();
+      const verSig = activeSignatures.verify || String(orig.VerifySignature || '').trim();
+      const appSig = activeSignatures.approval || String(orig.ApprovalSignature || '').trim();
+      const hasAnySig = Boolean(inspSig || verSig || appSig);
+
+      const hasAnyFilled = Boolean(
+        hasAnyCheck ||
+        sysPsi ||
+        supPsi ||
+        sprinklerRemark ||
+        faultDesc ||
+        faultLoc ||
+        faultRes ||
+        hasExtraRemark ||
+        selectedCycle ||
+        inspDateRaw ||
+        hasAnySig
+      );
+
+      // On multi-page blank forms, skip completely untouched pages so we don't save empty rows
+      if (!isExistingReal && pageEls.length > 1 && !hasAnyFilled) {
+        continue;
+      }
+
+      const payload = {
+        ...orig,
+        Title: orig.Title || `DV-${String(idx + 1).padStart(3, '0')}`,
+        Location: locVal,
+        InspectDate: inspDateIso,
+        InspectionCycle: selectedCycle || orig.InspectionCycle || 'รายปี',
+        System_pressure_psi: sysPsi,
+        Supply_pressure_psi: supPsi,
+        ...checksObj,
+        Sprinkler_Remark: sprinklerRemark,
+        Fault_Description: faultDesc,
+        Fault_Location: faultLoc,
+        Fault_Resolution: faultRes,
+        ...extraRemarks,
+        Status: hasAbnormal ? 'ผิดปกติ' : (orig.Status && orig.Status !== 'ผิดปกติ' ? orig.Status : 'ปกติ'),
+        InspectorName: cleanEditableVal(inspNameEl ? inspNameEl.textContent : '') || orig.InspectorName || '',
+        VerifierName: cleanEditableVal(verNameEl ? verNameEl.textContent : '') || orig.VerifierName || '',
+        VerifiedDate: verDateIso,
+        ApproverName: cleanEditableVal(appNameEl ? appNameEl.textContent : '') || orig.ApproverName || '',
+        ApprovedDate: appDateIso,
+        InspectionSignature: inspSig,
+        VerifySignature: verSig,
+        ApprovalSignature: appSig
+      };
+      delete payload.master;
+      delete payload._bundled;
+      delete payload._simulated;
+
+      if (isExistingReal) {
+        const updated = await updateRecord(cat.sheetName, orig.ID, payload);
+        list[idx] = { ...payload, ...updated, ID: orig.ID };
+      } else {
+        const created = await createRecord(cat.sheetName, payload);
+        list[idx] = { ...payload, ...created };
+      }
+      savedCount += 1;
+    }
+
+    if (savedCount === 0) {
+      showToast('ยังไม่ได้กรอกข้อมูลหรือเซ็นชื่อในแบบฟอร์ม', 'info');
+      return false;
+    }
+
+    const freshRows = await listRecords(cat.sheetName, true);
+    state.records = freshRows;
+    state.allRecordsBySheet[cat.sheetName] = freshRows;
+    showToast(`บันทึกข้อมูลและลายเซ็นเรียบร้อยแล้ว (${savedCount} รายการ)`, 'success');
+    return true;
   };
 
   const docTitle = isBlank
@@ -1661,7 +2123,12 @@ function printDelugeValvePdf(cat, records, opts = {}) {
       ? `Deluge Valve - ${list[0].Location || list[0].Title || ''} (${list[0].InspectDate || ''})`
       : `บันทึกการทดสอบระบบดับเพลิง Deluge Valve (${list.length} รายการ)`;
 
-  openPrintableHtml(docTitle, bodyHtml, true, extraHead, onMountDeluge, true);
+  openPrintableHtml(docTitle, bodyHtml, true, extraHead, onMountDeluge, true, {
+    onSave: onSaveDeluge,
+    onCloseAfterSave: () => {
+      handleRoute();
+    }
+  });
 }
 
 function printSingleRecordPdf(cat, record) {
