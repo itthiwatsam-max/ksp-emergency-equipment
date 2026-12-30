@@ -9,7 +9,7 @@ import {
   getCategoryById,
   getCategoryByEmType,
   matchesCategoryEmType
-} from './config.js?v=20261230c';
+} from './config.js?v=20261230d';
 
 import {
   detectConnectionMode,
@@ -33,7 +33,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261230c';
+} from './api.js?v=20261230d';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -1625,6 +1625,8 @@ function printDelugeValvePdf(cat, records, opts = {}) {
         position: relative;
         transition: background 0.15s;
       }
+      .rpt-check-cell { cursor: pointer; user-select: none; transition: background 0.12s; }
+      .rpt-check-cell:hover { background: #eff6ff; }
       .sig-pad-slot:hover { background: #ecfdf5; }
       .sig-pad-slot img {
         max-height: 26px;
@@ -2136,18 +2138,289 @@ function printSingleRecordPdf(cat, record) {
     printDelugeValvePdf(cat, [record]);
     return;
   }
-  if (cat.id === 'fire_pump') {
-    const latestIdxFp = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [record]);
-    const isLatestFp = latestIdxFp.isLatest(record);
-    const fpPhotos = cat.fields.filter((f) => f.type === 'photo' && String(record[f.key] || '').trim());
-    const markPass = (k) => (String(record[k] || '').trim() === 'ผ่าน' ? '<span class="check-mark">✓</span>' : '');
-    const markFail = (k) => (String(record[k] || '').trim() === 'ไม่ผ่าน' ? '<span class="fail-mark">✗</span>' : '');
-    const v = (k) => escapeHtml(record[k] || '........');
 
-    const battNote = `แบตเตอรี่ 1: <strong>${v('แบตเตอรี่1_Volt')}</strong> volt &nbsp; <strong>${v('แบตเตอรี่1_Amp')}</strong> amp<br/>แบตเตอรี่ 2: <strong>${v('แบตเตอรี่2_Volt')}</strong> volt &nbsp; <strong>${v('แบตเตอรี่2_Amp')}</strong> amp`;
-    const fuelNote = `ระดับน้ำมัน <strong>${v('ระดับน้ำมัน_ลิตร')}</strong> ลิตร`;
-    const dieselNote = `เริ่ม <strong>${v('Diesel_เริ่ม_ชม')}</strong> ชม. / หยุด <strong>${v('Diesel_หยุด_ชม')}</strong> ชม.`;
-    const jockeyNote = `เริ่ม <strong>${v('Jockey_เริ่ม_psi')}</strong> psi / หยุด <strong>${v('Jockey_หยุด_psi')}</strong> psi`;
+  let currentRec = { ...record };
+  const SIG_PREFIX = 'em_equip_report_sig_v1_';
+  const SIG_FIELD_MAP = {
+    inspection: 'InspectionSignature',
+    verify: 'VerifySignature',
+    approval: 'ApprovalSignature'
+  };
+  const activeSignatures = {
+    inspection: String(currentRec.InspectionSignature || '').trim(),
+    verify: String(currentRec.VerifySignature || '').trim(),
+    approval: String(currentRec.ApprovalSignature || '').trim()
+  };
+
+  const singleSigStyles = `
+    <style>
+      .sr-check-cell { cursor: pointer; user-select: none; transition: background 0.12s; }
+      .sr-check-cell:hover { background: #eff6ff; }
+      .sr-inline-val {
+        display: inline-block;
+        min-width: 34px;
+        text-align: center;
+        border-bottom: 1px dotted #1f2937;
+        color: #1d4ed8;
+        font-weight: 700;
+        padding: 0 2px;
+      }
+      .sr-sig-slot {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 110px;
+        height: 30px;
+        border-bottom: 1px dotted #1f2937;
+        vertical-align: middle;
+        cursor: pointer;
+        margin-left: 6px;
+        transition: background 0.15s;
+      }
+      .sr-sig-slot:hover { background: #ecfdf5; }
+      .sr-sig-slot img { max-height: 28px; max-width: 130px; object-fit: contain; display: block; }
+      .sig-placeholder { font-size: 10px; color: #94a3b8; font-style: italic; }
+      .sr-sig-grid {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+        font-size: 11.5px;
+      }
+      .sr-sig-grid th { background: #f8fafc; text-align: center; font-weight: 700; width: 33.33%; }
+      .sr-sig-grid td { vertical-align: top; padding: 6px 8px; }
+      .sr-sig-row { display: flex; align-items: flex-end; gap: 5px; margin-bottom: 5px; }
+      .sr-sig-row:last-child { margin-bottom: 0; }
+      .sr-sig-lbl { font-weight: 600; white-space: nowrap; }
+      .sr-sig-inp {
+        flex: 1;
+        min-width: 0;
+        min-height: 16px;
+        border-bottom: 1px dotted #1f2937;
+        text-align: center;
+        color: #1d4ed8;
+        font-weight: 600;
+        padding: 0 3px;
+      }
+      .sr-sig-row .sr-sig-slot { flex: 1; margin-left: 0; min-width: 0; }
+      .sig-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+      }
+      .sig-modal-backdrop.open { display: flex; }
+      .sig-modal {
+        background: #fff;
+        border-radius: 14px;
+        width: 440px;
+        max-width: 94vw;
+        padding: 16px 18px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      }
+      .sig-modal h3 { margin: 0 0 8px; font-size: 16px; }
+      .sig-canvas {
+        width: 100%;
+        height: 160px;
+        border: 1.5px dashed #94a3b8;
+        border-radius: 10px;
+        background: #ffffff;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .sig-modal-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .sig-btn {
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #0f172a;
+        border-radius: 999px;
+        padding: 6px 13px;
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .sig-btn.primary { background: #159862; border-color: #159862; color: #fff; }
+      @media print {
+        .sig-placeholder { display: none !important; }
+        .sr-sig-slot:hover, .sr-check-cell:hover { background: transparent !important; }
+        .sig-modal-backdrop { display: none !important; }
+      }
+    </style>
+  `;
+
+  const sigModalHtml = `
+    <div class="sig-modal-backdrop no-print" id="sig-modal-backdrop">
+      <div class="sig-modal">
+        <h3 id="sig-modal-title">✍️ ใส่ลายเซ็น</h3>
+        <div style="font-size:12px;color:#475569;margin-bottom:8px;">เซ็นชื่อหรืออัปโหลดรูปลายเซ็น แล้วกดปุ่ม "💾 บันทึก" ด้านบนเพื่อบันทึกลงระบบ</div>
+        <canvas class="sig-canvas" id="sig-canvas" width="400" height="160"></canvas>
+        <div class="sig-modal-actions">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="sig-btn" id="sig-clear-btn">ล้าง</button>
+            <label class="sig-btn" style="margin:0;">
+              📁 อัปโหลดรูป
+              <input type="file" id="sig-file-input" accept="image/*" style="display:none;" />
+            </label>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="sig-btn" id="sig-remove-btn">ลบลายเซ็น</button>
+            <button type="button" class="sig-btn" id="sig-cancel-btn">ยกเลิก</button>
+            <button type="button" class="sig-btn primary" id="sig-save-btn">ใช้ลายเซ็นนี้</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const mountSingleSigPad = (overlay) => {
+    const LABELS = { inspection: 'Inspection (ผู้ตรวจสอบ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้รับรอง/อนุมัติ)' };
+    let activeRole = null;
+    const backdrop = overlay.querySelector('#sig-modal-backdrop');
+    const titleEl = overlay.querySelector('#sig-modal-title');
+    const canvas = overlay.querySelector('#sig-canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    let hasDrawn = false;
+
+    const renderSlots = (role) => {
+      const saved = activeSignatures[role] || '';
+      overlay.querySelectorAll(`[data-sig-slot="${role}"]`).forEach((slot) => {
+        if (saved) {
+          slot.innerHTML = buildPhotoImgTag(saved, 'Signature');
+        } else {
+          slot.innerHTML = '<span class="sig-placeholder">แตะเพื่อเซ็นชื่อ</span>';
+        }
+      });
+    };
+
+    ['inspection', 'verify', 'approval'].forEach((role) => {
+      renderSlots(role);
+      overlay.querySelectorAll(`[data-sig-slot="${role}"]`).forEach((slot) => {
+        slot.addEventListener('click', () => {
+          activeRole = role;
+          titleEl.textContent = `✍️ ใส่ลายเซ็น — ${LABELS[role] || role}`;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          hasDrawn = false;
+          backdrop.classList.add('open');
+        });
+      });
+    });
+
+    const getPos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const pt = e.touches && e.touches[0] ? e.touches[0] : e;
+      return {
+        x: (pt.clientX - r.left) * (canvas.width / r.width),
+        y: (pt.clientY - r.top) * (canvas.height / r.height)
+      };
+    };
+    const startDraw = (e) => {
+      drawing = true;
+      hasDrawn = true;
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#1e3a8a';
+      if (e.cancelable) e.preventDefault();
+    };
+    const moveDraw = (e) => {
+      if (!drawing) return;
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      if (e.cancelable) e.preventDefault();
+    };
+    const endDraw = () => { drawing = false; };
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    window.addEventListener('touchend', endDraw);
+
+    overlay.querySelector('#sig-clear-btn').addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      hasDrawn = false;
+    });
+    overlay.querySelector('#sig-cancel-btn').addEventListener('click', () => {
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-remove-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      activeSignatures[activeRole] = '';
+      renderSlots(activeRole);
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-save-btn').addEventListener('click', () => {
+      if (!activeRole) return;
+      if (hasDrawn) {
+        const dataUrl = compactSignatureDataUrl(canvas, 300, 120) || canvas.toDataURL('image/png');
+        activeSignatures[activeRole] = dataUrl;
+        try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
+        renderSlots(activeRole);
+      }
+      backdrop.classList.remove('open');
+    });
+    overlay.querySelector('#sig-file-input').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f || !activeRole) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const compact = compactSignatureDataUrl(img, 300, 120) || reader.result;
+          activeSignatures[activeRole] = compact;
+          try { localStorage.setItem(SIG_PREFIX + activeRole, compact); } catch (e) {}
+          renderSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.onerror = () => {
+          activeSignatures[activeRole] = reader.result;
+          renderSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+      ev.target.value = '';
+    });
+  };
+
+  const cleanSrVal = (raw) => {
+    const s = String(raw || '').replace(/\u00a0/g, ' ').trim();
+    return s === '-' || /^\.{3,}$/.test(s) ? '' : s;
+  };
+
+  if (cat.id === 'fire_pump') {
+    const latestIdxFp = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [currentRec]);
+    const isLatestFp = latestIdxFp.isLatest(currentRec);
+    const fpPhotos = cat.fields.filter((f) => f.type === 'photo' && String(currentRec[f.key] || '').trim());
+    const markPass = (k) => (String(currentRec[k] || '').trim() === 'ผ่าน' ? '<span class="check-mark">✓</span>' : '');
+    const markFail = (k) => (String(currentRec[k] || '').trim() === 'ไม่ผ่าน' ? '<span class="fail-mark">✗</span>' : '');
+    const ed = (k, fallback = '........') =>
+      `<span class="sr-inline-val" contenteditable="true" data-sr-field="${escapeHtml(k)}">${escapeHtml(currentRec[k] || fallback)}</span>`;
+    const fpCheckRow = (key) =>
+      `<td class="center sr-check-cell" data-sr-pf-key="${escapeHtml(key)}" data-sr-pf-col="pass" title="คลิกเพื่อติ๊ก ✓ / ยกเลิก">${markPass(key)}</td>` +
+      `<td class="center sr-check-cell" data-sr-pf-key="${escapeHtml(key)}" data-sr-pf-col="fail" title="คลิกเพื่อติ๊ก ✗ / ยกเลิก">${markFail(key)}</td>`;
+
+    const battNote = `แบตเตอรี่ 1: ${ed('แบตเตอรี่1_Volt')} volt &nbsp; ${ed('แบตเตอรี่1_Amp')} amp<br/>แบตเตอรี่ 2: ${ed('แบตเตอรี่2_Volt')} volt &nbsp; ${ed('แบตเตอรี่2_Amp')} amp`;
+    const fuelNote = `ระดับน้ำมัน ${ed('ระดับน้ำมัน_ลิตร')} ลิตร`;
+    const dieselNote = `เริ่ม ${ed('Diesel_เริ่ม_ชม')} ชม. / หยุด ${ed('Diesel_หยุด_ชม')} ชม.`;
+    const jockeyNote = `เริ่ม ${ed('Jockey_เริ่ม_psi')} psi / หยุด ${ed('Jockey_หยุด_psi')} psi`;
 
     const bodyHtml = `
       <div class="doc-header">
@@ -2168,15 +2441,15 @@ function printSingleRecordPdf(cat, record) {
       <table>
         <tr>
           <td style="width:18%;font-weight:700;background:#f8fafc;">ชื่อโรงงาน</td>
-          <td style="width:32%;">${escapeHtml(record.PlantName || 'KSP / KPPP')}</td>
+          <td style="width:32%;" contenteditable="true" data-sr-field="PlantName">${escapeHtml(currentRec.PlantName || 'KSP / KPPP')}</td>
           <td style="width:18%;font-weight:700;background:#f8fafc;">วันที่ตรวจสอบ</td>
-          <td style="width:32%;">${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
+          <td style="width:32%;" contenteditable="true" data-sr-field="InspectDate">${escapeHtml(formatThaiShortDate(currentRec.InspectDate))}</td>
         </tr>
         <tr>
           <td style="font-weight:700;background:#f8fafc;">ชื่อพื้นที่/อาคาร</td>
-          <td>${escapeHtml(record.Location || 'Fire Pump')}</td>
+          <td contenteditable="true" data-sr-field="Location">${escapeHtml(currentRec.Location || 'Fire Pump')}</td>
           <td style="font-weight:700;background:#f8fafc;">หมายเลขเครื่อง</td>
-          <td><strong>${escapeHtml(record.Title || '-')}</strong></td>
+          <td contenteditable="true" data-sr-field="Title"><strong>${escapeHtml(currentRec.Title || '-')}</strong></td>
         </tr>
       </table>
 
@@ -2191,45 +2464,47 @@ function printSingleRecordPdf(cat, record) {
         </thead>
         <tbody>
           <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุกสัปดาห์)</td></tr>
-          <tr><td>1. สภาพเครื่องสูบน้ำดับเพลิง</td><td class="center">${markPass('สภาพเครื่องสูบน้ำดับเพลิง')}</td><td class="center">${markFail('สภาพเครื่องสูบน้ำดับเพลิง')}</td><td></td></tr>
-          <tr><td>2. สภาพระบบท่อและอุปกรณ์ยึดท่อ</td><td class="center">${markPass('สภาพระบบท่อและอุปกรณ์ยึดท่อ')}</td><td class="center">${markFail('สภาพระบบท่อและอุปกรณ์ยึดท่อ')}</td><td></td></tr>
-          <tr><td>3. สภาพห้องและการระบายอากาศภายในห้อง</td><td class="center">${markPass('สภาพห้องและการระบายอากาศภายในห้อง')}</td><td class="center">${markFail('สภาพห้องและการระบายอากาศภายในห้อง')}</td><td></td></tr>
-          <tr><td>4. ระดับความดันของแบตเตอรี่</td><td class="center">${markPass('ระดับความดันของแบตเตอรี่')}</td><td class="center">${markFail('ระดับความดันของแบตเตอรี่')}</td><td style="font-size:12px;">${battNote}</td></tr>
-          <tr><td>5. ระดับน้ำกลั่นในช่องแบตเตอรี่</td><td class="center">${markPass('ระดับน้ำกลั่นในช่องแบตเตอรี่')}</td><td class="center">${markFail('ระดับน้ำกลั่นในช่องแบตเตอรี่')}</td><td></td></tr>
-          <tr><td>6. ระดับน้ำหล่อเย็น</td><td class="center">${markPass('ระดับน้ำหล่อเย็น')}</td><td class="center">${markFail('ระดับน้ำหล่อเย็น')}</td><td></td></tr>
-          <tr><td>7. ระดับน้ำมันหล่อลื่น</td><td class="center">${markPass('ระดับน้ำมันหล่อลื่น')}</td><td class="center">${markFail('ระดับน้ำมันหล่อลื่น')}</td><td></td></tr>
-          <tr><td>8. ระดับน้ำมันเชื้อเพลิง (กรณีเครื่องยนต์ดีเซล)</td><td class="center">${markPass('ระดับน้ำมันเชื้อเพลิง')}</td><td class="center">${markFail('ระดับน้ำมันเชื้อเพลิง')}</td><td style="font-size:12px;">${fuelNote}</td></tr>
-          <tr><td>9. สภาพการอุดตันของตัวกรอง (strainer) ระบบน้ำหล่อเย็น</td><td class="center">${markPass('สภาพการอุดตันของตัวกรอง_strainer')}</td><td class="center">${markFail('สภาพการอุดตันของตัวกรอง_strainer')}</td><td></td></tr>
+          <tr><td>1. สภาพเครื่องสูบน้ำดับเพลิง</td>${fpCheckRow('สภาพเครื่องสูบน้ำดับเพลิง')}<td contenteditable="true" data-sr-field="Remark_fp_1">${escapeHtml(currentRec.Remark_fp_1 || '')}</td></tr>
+          <tr><td>2. สภาพระบบท่อและอุปกรณ์ยึดท่อ</td>${fpCheckRow('สภาพระบบท่อและอุปกรณ์ยึดท่อ')}<td contenteditable="true" data-sr-field="Remark_fp_2">${escapeHtml(currentRec.Remark_fp_2 || '')}</td></tr>
+          <tr><td>3. สภาพห้องและการระบายอากาศภายในห้อง</td>${fpCheckRow('สภาพห้องและการระบายอากาศภายในห้อง')}<td contenteditable="true" data-sr-field="Remark_fp_3">${escapeHtml(currentRec.Remark_fp_3 || '')}</td></tr>
+          <tr><td>4. ระดับความดันของแบตเตอรี่</td>${fpCheckRow('ระดับความดันของแบตเตอรี่')}<td style="font-size:12px;">${battNote}</td></tr>
+          <tr><td>5. ระดับน้ำกลั่นในช่องแบตเตอรี่</td>${fpCheckRow('ระดับน้ำกลั่นในช่องแบตเตอรี่')}<td contenteditable="true" data-sr-field="Remark_fp_5">${escapeHtml(currentRec.Remark_fp_5 || '')}</td></tr>
+          <tr><td>6. ระดับน้ำหล่อเย็น</td>${fpCheckRow('ระดับน้ำหล่อเย็น')}<td contenteditable="true" data-sr-field="Remark_fp_6">${escapeHtml(currentRec.Remark_fp_6 || '')}</td></tr>
+          <tr><td>7. ระดับน้ำมันหล่อลื่น</td>${fpCheckRow('ระดับน้ำมันหล่อลื่น')}<td contenteditable="true" data-sr-field="Remark_fp_7">${escapeHtml(currentRec.Remark_fp_7 || '')}</td></tr>
+          <tr><td>8. ระดับน้ำมันเชื้อเพลิง (กรณีเครื่องยนต์ดีเซล)</td>${fpCheckRow('ระดับน้ำมันเชื้อเพลิง')}<td style="font-size:12px;">${fuelNote}</td></tr>
+          <tr><td>9. สภาพการอุดตันของตัวกรอง (strainer) ระบบน้ำหล่อเย็น</td>${fpCheckRow('สภาพการอุดตันของตัวกรอง_strainer')}<td contenteditable="true" data-sr-field="Remark_fp_9">${escapeHtml(currentRec.Remark_fp_9 || '')}</td></tr>
 
           <tr class="sec-row"><td colspan="4">การทดสอบ (ทุกสัปดาห์)</td></tr>
-          <tr><td>1. การทำงานของเครื่องสูบน้ำดับเพลิงแบบเครื่องยนต์ดีเซล (30 นาที)</td><td class="center">${markPass('ทดสอบเครื่องยนต์ดีเซล_30นาที')}</td><td class="center">${markFail('ทดสอบเครื่องยนต์ดีเซล_30นาที')}</td><td></td></tr>
-          <tr><td>2. จำนวนชั่วโมงการทำงานของ Diesel pump</td><td class="center">${markPass('จำนวนชั่วโมง_Diesel_pump')}</td><td class="center">${markFail('จำนวนชั่วโมง_Diesel_pump')}</td><td style="font-size:12px;">${dieselNote}</td></tr>
-          <tr><td>3. การทำงานของ Jockey pump</td><td class="center">${markPass('การทำงาน_Jockey_pump')}</td><td class="center">${markFail('การทำงาน_Jockey_pump')}</td><td style="font-size:12px;">${jockeyNote}</td></tr>
+          <tr><td>1. การทำงานของเครื่องสูบน้ำดับเพลิงแบบเครื่องยนต์ดีเซล (30 นาที)</td>${fpCheckRow('ทดสอบเครื่องยนต์ดีเซล_30นาที')}<td contenteditable="true" data-sr-field="Remark_fp_t1">${escapeHtml(currentRec.Remark_fp_t1 || '')}</td></tr>
+          <tr><td>2. จำนวนชั่วโมงการทำงานของ Diesel pump</td>${fpCheckRow('จำนวนชั่วโมง_Diesel_pump')}<td style="font-size:12px;">${dieselNote}</td></tr>
+          <tr><td>3. การทำงานของ Jockey pump</td>${fpCheckRow('การทำงาน_Jockey_pump')}<td style="font-size:12px;">${jockeyNote}</td></tr>
 
           <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุกเดือน)</td></tr>
-          <tr><td>1. ระดับน้ำในถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td><td class="center">${markPass('ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน')}</td><td class="center">${markFail('ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน')}</td><td></td></tr>
+          <tr><td>1. ระดับน้ำในถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td>${fpCheckRow('ระดับน้ำในถังน้ำดับเพลิง_ทุกเดือน')}<td contenteditable="true" data-sr-field="Remark_fp_m1">${escapeHtml(currentRec.Remark_fp_m1 || '')}</td></tr>
 
           <tr class="sec-row"><td colspan="4">การตรวจสอบ (ทุก 6 เดือน)</td></tr>
-          <tr><td>1. สภาพถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td><td class="center">${markPass('สภาพถังน้ำดับเพลิง_ทุก6เดือน')}</td><td class="center">${markFail('สภาพถังน้ำดับเพลิง_ทุก6เดือน')}</td><td></td></tr>
+          <tr><td>1. สภาพถังน้ำดับเพลิง/บ่อน้ำดับเพลิง</td>${fpCheckRow('สภาพถังน้ำดับเพลิง_ทุก6เดือน')}<td contenteditable="true" data-sr-field="Remark_fp_6m">${escapeHtml(currentRec.Remark_fp_6m || '')}</td></tr>
 
           <tr class="sec-row"><td colspan="4">การบำรุงรักษา (ทุก 1 ปี)</td></tr>
-          <tr><td>1. เปลี่ยนถ่ายน้ำมันเครื่องยนต์ (กรณีเครื่องยนต์ดีเซล)</td><td class="center">${markPass('เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี')}</td><td class="center">${markFail('เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี')}</td><td></td></tr>
+          <tr><td>1. เปลี่ยนถ่ายน้ำมันเครื่องยนต์ (กรณีเครื่องยนต์ดีเซล)</td>${fpCheckRow('เปลี่ยนถ่ายน้ำมันเครื่อง_ทุก1ปี')}<td contenteditable="true" data-sr-field="Remark_fp_1y">${escapeHtml(currentRec.Remark_fp_1y || '')}</td></tr>
         </tbody>
       </table>
 
       <div class="remark-box">
         <strong>ข้อเสนอแนะเพิ่มเติม:</strong><br/>
-        ${escapeHtml(record.Remark || '-')}
+        <div contenteditable="true" data-sr-field="Remark" style="min-height:24px;">${escapeHtml(currentRec.Remark || '')}</div>
       </div>
 
       <table class="sign-table">
         <tr>
-          <td style="width:55%;"><strong>ผู้ตรวจสอบ :</strong> ${escapeHtml(record.InspectorName || '')}</td>
-          <td style="width:45%;"><strong>วันที่ :</strong> ${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
+          <td style="width:42%;"><strong>ผู้ตรวจสอบ :</strong> <span class="sr-sig-inp" style="display:inline-block;min-width:120px;" contenteditable="true" data-sr-field="InspectorName">${escapeHtml(currentRec.InspectorName || '')}</span></td>
+          <td style="width:33%;"><strong>ลายเซ็น :</strong> <span class="sr-sig-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อ"></span></td>
+          <td style="width:25%;"><strong>วันที่ :</strong> <span class="sr-sig-inp" style="display:inline-block;min-width:75px;" contenteditable="true" data-sr-field="InspectDateSig">${escapeHtml(formatThaiShortDate(currentRec.InspectDate))}</span></td>
         </tr>
         <tr>
-          <td><strong>ผู้รับรองการตรวจ :</strong> ${escapeHtml(record.ApproverName || '')}</td>
-          <td><strong>วันที่ :</strong> ${escapeHtml(record.ApprovedDate ? formatThaiShortDate(record.ApprovedDate) : '')}</td>
+          <td><strong>ผู้รับรองการตรวจ :</strong> <span class="sr-sig-inp" style="display:inline-block;min-width:120px;" contenteditable="true" data-sr-field="ApproverName">${escapeHtml(currentRec.ApproverName || '')}</span></td>
+          <td><strong>ลายเซ็น :</strong> <span class="sr-sig-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อ"></span></td>
+          <td><strong>วันที่ :</strong> <span class="sr-sig-inp" style="display:inline-block;min-width:75px;" contenteditable="true" data-sr-field="ApprovedDate">${escapeHtml(currentRec.ApprovedDate ? formatThaiShortDate(currentRec.ApprovedDate) : '')}</span></td>
         </tr>
       </table>
 
@@ -2242,7 +2517,7 @@ function printSingleRecordPdf(cat, record) {
                     (f) => `
                   <div style="text-align:center;">
                     <div style="font-weight:700;font-size:11.5px;margin-bottom:4px;${f.key === 'PhotoAfterRepair' ? 'color:#0b5d3b;' : ''}">${escapeHtml(f.label)}</div>
-                    ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:220px;max-height:155px;border:1px solid #cbd5e1;border-radius:6px;"')}
+                    ${buildPhotoImgTag(currentRec[f.key], f.label, 'style="max-width:220px;max-height:155px;border:1px solid #cbd5e1;border-radius:6px;"')}
                   </div>
                 `
                   )
@@ -2252,48 +2527,135 @@ function printSingleRecordPdf(cat, record) {
                 <strong>ลิงก์รูปถ่ายย้อนหลัง (${fpPhotos.length} รูป):</strong><br/>
                 ${fpPhotos
                   .map((f) => {
-                    const u = getPhotoViewLinkUrl(record[f.key]);
+                    const u = getPhotoViewLinkUrl(currentRec[f.key]);
                     return `<div>${escapeHtml(f.label)}: ${escapeHtml(u || 'แนบไว้ในระบบ')}</div>`;
                   })
                   .join('')}
               </div>`
           : ''
       }
+      ${sigModalHtml}
     `;
-    openPrintableHtml(`FM-022-15 Fire Pump - ${record.Title || ''} (${record.InspectDate || ''})`, bodyHtml, false);
+
+    const onMountFp = (overlay) => {
+      mountSingleSigPad(overlay);
+      overlay.querySelectorAll('[data-sr-pf-key][data-sr-pf-col]').forEach((cell) => {
+        cell.addEventListener('click', () => {
+          const k = cell.getAttribute('data-sr-pf-key');
+          const col = cell.getAttribute('data-sr-pf-col');
+          const isSet = cell.textContent.trim().length > 0;
+          overlay.querySelectorAll(`[data-sr-pf-key="${CSS.escape(k)}"]`).forEach((c) => { c.innerHTML = ''; });
+          if (!isSet) {
+            cell.innerHTML = col === 'pass' ? '<span class="check-mark">✓</span>' : '<span class="fail-mark">✗</span>';
+          }
+        });
+      });
+    };
+
+    const onSaveFp = async (overlay) => {
+      const payload = { ...currentRec };
+      overlay.querySelectorAll('[data-sr-field]').forEach((el) => {
+        const k = el.getAttribute('data-sr-field');
+        const val = cleanSrVal(el.textContent);
+        if (k === 'InspectDate' || k === 'InspectDateSig') {
+          if (val) payload.InspectDate = parseThaiSlashDateToIso(val, payload.InspectDate || getTodayIso());
+        } else if (k === 'ApprovedDate') {
+          payload.ApprovedDate = val ? parseThaiSlashDateToIso(val, payload.ApprovedDate || '') : '';
+        } else {
+          payload[k] = val;
+        }
+      });
+
+      let hasFail = false;
+      const seenPf = new Set();
+      overlay.querySelectorAll('[data-sr-pf-key]').forEach((el) => {
+        const k = el.getAttribute('data-sr-pf-key');
+        if (seenPf.has(k)) return;
+        seenPf.add(k);
+        const passEl = overlay.querySelector(`[data-sr-pf-key="${CSS.escape(k)}"][data-sr-pf-col="pass"]`);
+        const failEl = overlay.querySelector(`[data-sr-pf-key="${CSS.escape(k)}"][data-sr-pf-col="fail"]`);
+        if (passEl && passEl.textContent.trim()) {
+          payload[k] = 'ผ่าน';
+        } else if (failEl && failEl.textContent.trim()) {
+          payload[k] = 'ไม่ผ่าน';
+          hasFail = true;
+        } else {
+          payload[k] = '';
+        }
+      });
+      if (hasFail) payload.Status = 'ผิดปกติ';
+      payload.InspectionSignature = activeSignatures.inspection || '';
+      payload.ApprovalSignature = activeSignatures.approval || '';
+      delete payload._simulated;
+      delete payload._bundled;
+
+      const isReal = Boolean(currentRec.ID && !currentRec._simulated && !currentRec._bundled);
+      if (isReal) {
+        const updated = await updateRecord(cat.sheetName, currentRec.ID, payload);
+        currentRec = { ...payload, ...updated, ID: currentRec.ID };
+      } else {
+        const created = await createRecord(cat.sheetName, payload);
+        currentRec = { ...payload, ...created };
+      }
+      const freshRows = await listRecords(cat.sheetName, true);
+      state.records = freshRows;
+      state.allRecordsBySheet[cat.sheetName] = freshRows;
+      showToast('บันทึกข้อมูลและลายเซ็น Fire Pump เรียบร้อยแล้ว', 'success');
+      return true;
+    };
+
+    openPrintableHtml(
+      `FM-022-15 Fire Pump - ${currentRec.Title || ''} (${currentRec.InspectDate || ''})`,
+      bodyHtml,
+      false,
+      singleSigStyles,
+      onMountFp,
+      false,
+      { onSave: onSaveFp, onCloseAfterSave: () => handleRoute() }
+    );
     return;
   }
 
-  // Generic A4 PDF / Print sheet for all other 11 categories
+  // Generic A4 PDF / Print sheet for all other 11 categories (editable + signature pads + Save)
   const fieldRows = cat.fields
     .filter((f) => f.type !== 'photo')
     .map((f) => {
       if (f.type === 'section') {
         return `<tr class="sec-row"><td colspan="2">${escapeHtml(f.label)}</td></tr>`;
       }
+      const rawVal = currentRec[f.key] || '';
+      if (f.type === 'check' || f.type === 'passfail' || f.type === 'status') {
+        return `
+          <tr>
+            <td style="width:42%;font-weight:600;background:#f8fafc;">${escapeHtml(f.label)}</td>
+            <td class="sr-check-cell" data-sr-cycle-key="${escapeHtml(f.key)}" data-sr-cycle-type="${escapeHtml(f.type)}" title="คลิกเพื่อเปลี่ยนสถานะ">${escapeHtml(rawVal || '-')}</td>
+          </tr>
+        `;
+      }
+      const displayVal = f.type === 'date' && rawVal ? formatThaiSlashDate(rawVal) : rawVal;
       return `
         <tr>
           <td style="width:42%;font-weight:600;background:#f8fafc;">${escapeHtml(f.label)}</td>
-          <td>${escapeHtml(record[f.key] || '-')}</td>
+          <td contenteditable="true" data-sr-field="${escapeHtml(f.key)}" data-sr-type="${escapeHtml(f.type || 'text')}">${escapeHtml(displayVal || '')}</td>
         </tr>
       `;
     })
     .join('');
 
-  const latestIdxGen = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [record]);
-  const isLatestGen = latestIdxGen.isLatest(record);
+  const latestIdxGen = buildEquipmentLatestIndex(cat, state.allRecordsBySheet[cat.sheetName] || state.records || [currentRec]);
+  const isLatestGen = latestIdxGen.isLatest(currentRec);
   const photoHtml = cat.fields
-    .filter((f) => f.type === 'photo' && record[f.key])
+    .filter((f) => f.type === 'photo' && currentRec[f.key])
     .map((f) => {
       if (isLatestGen) {
         return `
           <div style="display:inline-block;margin:6px;text-align:center;">
-            ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;"')}
+            ${buildPhotoImgTag(currentRec[f.key], f.label, 'style="max-width:240px;max-height:180px;border:1px solid #cbd5e1;border-radius:6px;"')}
             <div style="font-size:11px;color:#475569;">${escapeHtml(f.label)}</div>
           </div>
         `;
       }
-      const viewUrl = getPhotoViewLinkUrl(record[f.key]);
+      const viewUrl = getPhotoViewLinkUrl(currentRec[f.key]);
       return `
         <div style="text-align:left;font-size:12px;margin:4px 0;">
           <strong>${escapeHtml(f.label)} (ย้อนหลัง):</strong>
@@ -2328,18 +2690,112 @@ function printSingleRecordPdf(cat, record) {
       <tbody>${fieldRows}</tbody>
     </table>
     ${photoHtml ? `<div style="margin-top:12px;text-align:center;">${photoHtml}</div>` : ''}
-    <table class="sign-table">
-      <tr>
-        <td style="width:55%;"><strong>ผู้ตรวจสอบ :</strong> ${escapeHtml(record.InspectorName || '')}</td>
-        <td style="width:45%;"><strong>วันที่ :</strong> ${escapeHtml(formatThaiShortDate(record.InspectDate))}</td>
-      </tr>
+    <table class="sr-sig-grid">
+      <thead>
+        <tr>
+          <th>Inspection (ผู้ตรวจสอบ)</th>
+          <th>Verify (ผู้ทวนสอบ)</th>
+          <th>Approval (ผู้อนุมัติ)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ชื่อ:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="InspectorName">${escapeHtml(currentRec.InspectorName || '')}</span></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ลายเซ็น:</span><div class="sr-sig-slot" data-sig-slot="inspection" title="คลิกเพื่อเซ็นชื่อ"></div></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">วันที่:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="InspectDate">${escapeHtml(formatThaiSlashDate(currentRec.InspectDate))}</span></div>
+          </td>
+          <td>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ชื่อ:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="VerifierName">${escapeHtml(currentRec.VerifierName || '')}</span></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ลายเซ็น:</span><div class="sr-sig-slot" data-sig-slot="verify" title="คลิกเพื่อเซ็นชื่อ"></div></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">วันที่:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="VerifiedDate">${escapeHtml(currentRec.VerifiedDate ? formatThaiSlashDate(currentRec.VerifiedDate) : '')}</span></div>
+          </td>
+          <td>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ชื่อ:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="ApproverName">${escapeHtml(currentRec.ApproverName || '')}</span></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">ลายเซ็น:</span><div class="sr-sig-slot" data-sig-slot="approval" title="คลิกเพื่อเซ็นชื่อ"></div></div>
+            <div class="sr-sig-row"><span class="sr-sig-lbl">วันที่:</span><span class="sr-sig-inp" contenteditable="true" data-sr-sig-field="ApprovedDate">${escapeHtml(currentRec.ApprovedDate ? formatThaiSlashDate(currentRec.ApprovedDate) : '')}</span></div>
+          </td>
+        </tr>
+      </tbody>
     </table>
+    ${sigModalHtml}
   `;
-  openPrintableHtml(`${cat.shortName} - ${record.Title || ''}`, bodyHtml, false);
+
+  const onMountGen = (overlay) => {
+    mountSingleSigPad(overlay);
+    overlay.querySelectorAll('[data-sr-cycle-key]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const type = cell.getAttribute('data-sr-cycle-type');
+        const opts = type === 'passfail' ? PASS_FAIL_CHOICES : type === 'status' ? STATUS_CHOICES : CHECK_CHOICES;
+        const cur = cell.textContent.trim();
+        const curIdx = opts.indexOf(cur);
+        const next = opts[(curIdx + 1) % opts.length];
+        cell.textContent = next;
+      });
+    });
+  };
+
+  const onSaveGen = async (overlay) => {
+    const payload = { ...currentRec };
+    overlay.querySelectorAll('[data-sr-field]').forEach((el) => {
+      const k = el.getAttribute('data-sr-field');
+      const ftype = el.getAttribute('data-sr-type');
+      const val = cleanSrVal(el.textContent);
+      if (ftype === 'date') {
+        payload[k] = val ? parseThaiSlashDateToIso(val, payload[k] || '') : '';
+      } else {
+        payload[k] = val;
+      }
+    });
+    overlay.querySelectorAll('[data-sr-cycle-key]').forEach((el) => {
+      const k = el.getAttribute('data-sr-cycle-key');
+      const val = cleanSrVal(el.textContent);
+      payload[k] = val;
+    });
+    overlay.querySelectorAll('[data-sr-sig-field]').forEach((el) => {
+      const k = el.getAttribute('data-sr-sig-field');
+      const val = cleanSrVal(el.textContent);
+      if (k === 'InspectDate' || k === 'VerifiedDate' || k === 'ApprovedDate') {
+        if (val) payload[k] = parseThaiSlashDateToIso(val, payload[k] || '');
+        else if (k !== 'InspectDate') payload[k] = '';
+      } else if (val || k !== 'InspectorName') {
+        payload[k] = val;
+      }
+    });
+    payload.InspectionSignature = activeSignatures.inspection || '';
+    payload.VerifySignature = activeSignatures.verify || '';
+    payload.ApprovalSignature = activeSignatures.approval || '';
+    delete payload._simulated;
+    delete payload._bundled;
+
+    const isReal = Boolean(currentRec.ID && !currentRec._simulated && !currentRec._bundled);
+    if (isReal) {
+      const updated = await updateRecord(cat.sheetName, currentRec.ID, payload);
+      currentRec = { ...payload, ...updated, ID: currentRec.ID };
+    } else {
+      const created = await createRecord(cat.sheetName, payload);
+      currentRec = { ...payload, ...created };
+    }
+    const freshRows = await listRecords(cat.sheetName, true);
+    state.records = freshRows;
+    state.allRecordsBySheet[cat.sheetName] = freshRows;
+    showToast('บันทึกข้อมูลและลายเซ็นเรียบร้อยแล้ว', 'success');
+    return true;
+  };
+
+  openPrintableHtml(
+    `${cat.shortName} - ${currentRec.Title || ''}`,
+    bodyHtml,
+    false,
+    singleSigStyles,
+    onMountGen,
+    false,
+    { onSave: onSaveGen, onCloseAfterSave: () => handleRoute() }
+  );
 }
 
 function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
-  const safeRows = rows || [];
+  const safeRows = (rows || []).map((r) => (r ? { ...r } : {}));
   const isUnchecked = Boolean(opts.isUnchecked);
   const selectedMonth = opts.selectedMonth || state.selectedMonth || getTodayStr().slice(0, 7);
   const ymParts = String(selectedMonth).split('-');
@@ -2351,16 +2807,27 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     opts.plantShort ||
     (state.plantFilter === 'KSP' ? 'KSP' : state.plantFilter === 'KPPP' ? 'KPPP' : 'KSP / KPPP');
 
+  const reportMetaKey = `em_equip_report_meta_v1_${cat.id}_${selectedMonth}_${plantShort}`;
+  let savedLocalMeta = {};
+  try { savedLocalMeta = JSON.parse(localStorage.getItem(reportMetaKey) || '{}') || {}; } catch {}
+
+  const anchorRealRow = !isUnchecked ? safeRows.find((r) => r && r.ID && !r._simulated && !r._bundled) : null;
   const firstInspectDate =
     (safeRows.find((r) => r && r.InspectDate) || {}).InspectDate ||
     `${selectedMonth}-28`;
-  const inspectDateDash = formatEnReportDate(firstInspectDate, 0, '-');
-  const checkedDateSpace = formatEnReportDate(firstInspectDate, 0, ' ');
-  const approvedDateSpace = formatEnReportDate(firstInspectDate, 1, ' ');
+  const inspectDateDash = savedLocalMeta.inspectDate || formatEnReportDate(firstInspectDate, 0, '-');
+  const checkedDateSpace = (anchorRealRow && anchorRealRow.ReportInspectDate) || savedLocalMeta.date_inspection || formatEnReportDate(firstInspectDate, 0, ' ');
+  const verifiedDateSpace = (anchorRealRow && anchorRealRow.VerifiedDate) || savedLocalMeta.date_verify || checkedDateSpace;
+  const approvedDateSpace = (anchorRealRow && anchorRealRow.ApprovedDate) || savedLocalMeta.date_approval || formatEnReportDate(firstInspectDate, 1, ' ');
 
   const detectedInspector =
+    (anchorRealRow && anchorRealRow.InspectorName) ||
+    savedLocalMeta.signer_inspection ||
     (safeRows.find((r) => r && r.InspectorName) || {}).InspectorName ||
     (cat.id === 'fire_pump' ? 'กานต์เทพ' : 'นาย อภิสิทธิ์ เลิศศิริ');
+  const detectedVerifier = (anchorRealRow && anchorRealRow.VerifierName) || savedLocalMeta.signer_verify || 'นาย อิทธิวัฒน์ สามแท่น';
+  const detectedApprover = (anchorRealRow && anchorRealRow.ApproverName) || savedLocalMeta.signer_approval || 'นาย มิตรภาพ มีคุณ';
+  const detectedRecNote = (anchorRealRow && anchorRealRow.ReportRecommendations) || savedLocalMeta.recommendations || '';
 
   const reportTitle = cat.reportTitle || `${cat.shortName} Inspection Report`;
 
@@ -2452,7 +2919,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
   const renderRowTr = (r, globalIdx) => {
     if (isUnchecked) {
       return `
-        <tr>
+        <tr data-row-idx="${globalIdx}">
           <td class="center">${globalIdx + 1}</td>
           <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
           <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
@@ -2463,12 +2930,19 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     const rmkObj = formatRemarkCell(r);
     const rmkCls = rmkObj.isAbnormal ? 'rpt-remark rpt-remark-ng' : 'rpt-remark rpt-remark-info';
     return `
-      <tr>
+      <tr data-row-idx="${globalIdx}">
         <td class="center">${globalIdx + 1}</td>
         <td class="rpt-code">${escapeHtml(r.Title || '-')}</td>
         <td class="rpt-loc">${escapeHtml(r.Location || '-')}</td>
-        ${checkCols.map((c) => `<td class="center">${formatCellSymbol(c, r[c.key])}</td>`).join('')}
-        <td class="${rmkCls}">${rmkObj.html}</td>
+        ${checkCols
+          .map((c) => {
+            if (c.type === 'check' || c.type === 'passfail') {
+              return `<td class="center rpt-check-cell" data-row-idx="${globalIdx}" data-col-key="${escapeHtml(c.key)}" data-col-type="${escapeHtml(c.type)}" title="คลิกเพื่อเปลี่ยน ✓ / × / NA">${formatCellSymbol(c, r[c.key])}</td>`;
+            }
+            return `<td class="center" contenteditable="true" data-row-idx="${globalIdx}" data-col-key="${escapeHtml(c.key)}">${formatCellSymbol(c, r[c.key])}</td>`;
+          })
+          .join('')}
+        <td class="${rmkCls}" contenteditable="true" data-row-idx="${globalIdx}" data-col-key="Remark">${rmkObj.html}</td>
       </tr>
     `;
   };
@@ -2516,7 +2990,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
           <div class="rpt-page-footer">
             <div class="rpt-rec">
               <div class="rpt-rec-label">Recommendations:</div>
-              <div class="rpt-rec-line" contenteditable="true" data-sync-field="recommendations"></div>
+              <div class="rpt-rec-line" contenteditable="true" data-sync-field="recommendations">${escapeHtml(detectedRecNote)}</div>
             </div>
 
             <table class="rpt-sig-table">
@@ -2548,7 +3022,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
                   <td>
                     <div class="sig-row">
                       <span class="sig-lbl">Verified by:</span>
-                      <span class="sig-field" contenteditable="true" data-sync-field="signer_verify" data-signer-name="verify">นาย อิทธิวัฒน์ สามแท่น</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="signer_verify" data-signer-name="verify">${escapeHtml(detectedVerifier)}</span>
                     </div>
                     <div class="sig-row">
                       <span class="sig-lbl">Signature:</span>
@@ -2558,13 +3032,13 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
                     </div>
                     <div class="sig-row">
                       <span class="sig-lbl">Date:</span>
-                      <span class="sig-field" contenteditable="true" data-sync-field="date_verify">${escapeHtml(checkedDateSpace)}</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="date_verify">${escapeHtml(verifiedDateSpace)}</span>
                     </div>
                   </td>
                   <td>
                     <div class="sig-row">
                       <span class="sig-lbl">Approved by:</span>
-                      <span class="sig-field" contenteditable="true" data-sync-field="signer_approval" data-signer-name="approval">นาย มิตรภาพ มีคุณ</span>
+                      <span class="sig-field" contenteditable="true" data-sync-field="signer_approval" data-signer-name="approval">${escapeHtml(detectedApprover)}</span>
                     </div>
                     <div class="sig-row">
                       <span class="sig-lbl">Signature:</span>
@@ -2758,6 +3232,8 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
         position: relative;
         transition: background 0.15s;
       }
+      .rpt-check-cell { cursor: pointer; user-select: none; transition: background 0.12s; }
+      .rpt-check-cell:hover { background: #eff6ff; }
       .sig-pad-slot:hover { background: #ecfdf5; }
       .sig-pad-slot img {
         max-height: 30px;
@@ -2877,8 +3353,28 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     </div>
   `;
 
+  const SIG_PREFIX = 'em_equip_report_sig_v1_';
+  const SIG_FIELD_MAP = {
+    inspection: 'InspectionSignature',
+    verify: 'VerifySignature',
+    approval: 'ApprovalSignature'
+  };
+  const activeSignatures = { inspection: '', verify: '', approval: '' };
+  ['inspection', 'verify', 'approval'].forEach((role) => {
+    const fk = SIG_FIELD_MAP[role];
+    const fromAnchor = anchorRealRow ? String(anchorRealRow[fk] || '').trim() : '';
+    const fromLocalReport = savedLocalMeta[fk] || '';
+    if (fromAnchor) {
+      activeSignatures[role] = fromAnchor;
+    } else if (fromLocalReport) {
+      activeSignatures[role] = fromLocalReport;
+    } else {
+      try { activeSignatures[role] = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+    }
+  });
+  const dirtyRowIndices = new Set();
+
   const onMountReport = (overlay) => {
-    const SIG_PREFIX = 'em_equip_report_sig_v1_';
     const NAME_PREFIX = 'em_equip_report_signer_v1_';
     const LABELS = { inspection: 'Inspection (ผู้ตรวจ)', verify: 'Verify (ผู้ทวนสอบ)', approval: 'Approval (ผู้อนุมัติ)' };
     let activeRole = null;
@@ -2889,13 +3385,49 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     let drawing = false;
     let hasDrawn = false;
 
+    overlay.querySelectorAll('.rpt-check-cell[data-row-idx][data-col-key]').forEach((cell) => {
+      cell.addEventListener('click', () => {
+        const rIdx = parseInt(cell.getAttribute('data-row-idx'), 10);
+        const colKey = cell.getAttribute('data-col-key');
+        const colType = cell.getAttribute('data-col-type');
+        const row = safeRows[rIdx];
+        if (!row) return;
+        const okVal = colType === 'passfail' ? 'ผ่าน' : 'ปกติ';
+        const ngVal = colType === 'passfail' ? 'ไม่ผ่าน' : 'ผิดปกติ';
+        const cur = String(row[colKey] || '').trim();
+        let nextVal = okVal;
+        if (cur === okVal || cur === 'ปกติ' || cur === 'ผ่าน') {
+          nextVal = ngVal;
+          cell.innerHTML = '<span class="rpt-ng">×</span>';
+        } else if (cur === ngVal || cur === 'ผิดปกติ' || cur === 'ไม่ผ่าน') {
+          nextVal = 'ไม่มี / N/A';
+          cell.innerHTML = '<span class="rpt-na">NA</span>';
+        } else {
+          nextVal = okVal;
+          cell.innerHTML = '<span class="rpt-ok">✓</span>';
+        }
+        row[colKey] = nextVal;
+        dirtyRowIndices.add(rIdx);
+      });
+    });
+
+    overlay.querySelectorAll('[contenteditable][data-row-idx][data-col-key]').forEach((cell) => {
+      cell.addEventListener('input', () => {
+        const rIdx = parseInt(cell.getAttribute('data-row-idx'), 10);
+        const colKey = cell.getAttribute('data-col-key');
+        if (safeRows[rIdx]) {
+          safeRows[rIdx][colKey] = cell.textContent.replace(/\u00a0/g, ' ').trim();
+          dirtyRowIndices.add(rIdx);
+        }
+      });
+    });
+
     const renderAllSlots = (role) => {
       const slots = overlay.querySelectorAll(`[data-sig-slot="${role}"]`);
-      let saved = '';
-      try { saved = localStorage.getItem(SIG_PREFIX + role) || ''; } catch (e) {}
+      const saved = activeSignatures[role] || '';
       slots.forEach((slot, idx) => {
         if (saved) {
-          slot.innerHTML = `<img src="${saved}" alt="Signature" />`;
+          slot.innerHTML = buildPhotoImgTag(saved, 'Signature');
         } else {
           slot.innerHTML = `<span class="sig-placeholder">${idx === 0 ? 'คลิกเพื่อใส่ลายเซ็น (ใช้ทุกหน้า)' : 'ซิงก์จากหน้าแรกอัตโนมัติ'}</span>`;
         }
@@ -2913,7 +3445,10 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
       const nameEls = overlay.querySelectorAll(`[data-signer-name="${role}"]`);
       try {
         const savedName = localStorage.getItem(NAME_PREFIX + role);
-        if (savedName && role !== 'inspection') {
+        const hasSheetOrReportSigner =
+          (role === 'verify' && ((anchorRealRow && anchorRealRow.VerifierName) || savedLocalMeta.signer_verify)) ||
+          (role === 'approval' && ((anchorRealRow && anchorRealRow.ApproverName) || savedLocalMeta.signer_approval));
+        if (savedName && role !== 'inspection' && !hasSheetOrReportSigner) {
           nameEls.forEach((el) => { el.textContent = savedName; });
         }
       } catch (e) {}
@@ -2986,6 +3521,7 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     });
     overlay.querySelector('#sig-remove-btn').addEventListener('click', () => {
       if (!activeRole) return;
+      activeSignatures[activeRole] = '';
       try { localStorage.removeItem(SIG_PREFIX + activeRole); } catch (e) {}
       renderAllSlots(activeRole);
       backdrop.classList.remove('open');
@@ -2993,7 +3529,8 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
     overlay.querySelector('#sig-save-btn').addEventListener('click', () => {
       if (!activeRole) return;
       if (hasDrawn) {
-        const dataUrl = canvas.toDataURL('image/png');
+        const dataUrl = compactSignatureDataUrl(canvas, 300, 120) || canvas.toDataURL('image/png');
+        activeSignatures[activeRole] = dataUrl;
         try { localStorage.setItem(SIG_PREFIX + activeRole, dataUrl); } catch (e) {}
         renderAllSlots(activeRole);
       }
@@ -3004,16 +3541,124 @@ function printCategoryListPdf(cat, rows, subtitleText, opts = {}) {
       if (!file || !activeRole) return;
       const reader = new FileReader();
       reader.onload = (ev) => {
-        try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
-        renderAllSlots(activeRole);
-        backdrop.classList.remove('open');
+        const img = new Image();
+        img.onload = () => {
+          const compact = compactSignatureDataUrl(img, 300, 120) || ev.target.result;
+          activeSignatures[activeRole] = compact;
+          try { localStorage.setItem(SIG_PREFIX + activeRole, compact); } catch (err) {}
+          renderAllSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.onerror = () => {
+          activeSignatures[activeRole] = ev.target.result;
+          try { localStorage.setItem(SIG_PREFIX + activeRole, ev.target.result); } catch (err) {}
+          renderAllSlots(activeRole);
+          backdrop.classList.remove('open');
+        };
+        img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
       e.target.value = '';
     });
   };
 
-  openPrintableHtml(`${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`, bodyHtml, true, extraHead, onMountReport, true);
+  const onSaveReport = async (overlay) => {
+    const readSync = (key) => {
+      const el = overlay.querySelector(`[data-sync-field="${key}"]`);
+      return el ? el.textContent.replace(/\u00a0/g, ' ').trim() : '';
+    };
+    const metaToSave = {
+      location: readSync('location'),
+      monthly: readSync('monthly'),
+      inspectDate: readSync('inspectDate'),
+      recommendations: readSync('recommendations'),
+      signer_inspection: readSync('signer_inspection'),
+      signer_verify: readSync('signer_verify'),
+      signer_approval: readSync('signer_approval'),
+      date_inspection: readSync('date_inspection'),
+      date_verify: readSync('date_verify'),
+      date_approval: readSync('date_approval'),
+      InspectionSignature: activeSignatures.inspection || '',
+      VerifySignature: activeSignatures.verify || '',
+      ApprovalSignature: activeSignatures.approval || ''
+    };
+    try { localStorage.setItem(reportMetaKey, JSON.stringify(metaToSave)); } catch {}
+
+    let savedSheetRows = 0;
+    const savedIds = new Set();
+
+    if (!isUnchecked) {
+      // Save any edited table rows to Google Sheets
+      for (const rIdx of Array.from(dirtyRowIndices)) {
+        const row = safeRows[rIdx];
+        if (!row || !row.ID || row._simulated || row._bundled) continue;
+        const hasFail = checkCols.some((c) => {
+          const v = String(row[c.key] || '').trim();
+          return v === 'ผิดปกติ' || v === 'ไม่ผ่าน';
+        });
+        const payload = {
+          ...row,
+          Status: hasFail ? 'ผิดปกติ' : (row.Status === 'ผิดปกติ' ? 'ปกติ' : (row.Status || 'ปกติ')),
+          VerifierName: metaToSave.signer_verify,
+          VerifiedDate: metaToSave.date_verify,
+          ApproverName: metaToSave.signer_approval,
+          ApprovedDate: metaToSave.date_approval,
+          ReportInspectDate: metaToSave.date_inspection,
+          ReportRecommendations: metaToSave.recommendations,
+          InspectionSignature: metaToSave.InspectionSignature,
+          VerifySignature: metaToSave.VerifySignature,
+          ApprovalSignature: metaToSave.ApprovalSignature
+        };
+        delete payload._simulated;
+        delete payload._bundled;
+        await updateRecord(cat.sheetName, row.ID, payload);
+        savedIds.add(String(row.ID));
+        savedSheetRows += 1;
+      }
+
+      // Also persist report-level signatures / signers / recommendations to the anchor record for cross-device sync
+      if (anchorRealRow && !savedIds.has(String(anchorRealRow.ID))) {
+        const anchorPayload = {
+          ...anchorRealRow,
+          VerifierName: metaToSave.signer_verify,
+          VerifiedDate: metaToSave.date_verify,
+          ApproverName: metaToSave.signer_approval,
+          ApprovedDate: metaToSave.date_approval,
+          ReportInspectDate: metaToSave.date_inspection,
+          ReportRecommendations: metaToSave.recommendations,
+          InspectionSignature: metaToSave.InspectionSignature,
+          VerifySignature: metaToSave.VerifySignature,
+          ApprovalSignature: metaToSave.ApprovalSignature
+        };
+        delete anchorPayload._simulated;
+        delete anchorPayload._bundled;
+        await updateRecord(cat.sheetName, anchorRealRow.ID, anchorPayload);
+        savedSheetRows += 1;
+      }
+
+      if (savedSheetRows > 0) {
+        const freshRows = await listRecords(cat.sheetName, true);
+        state.records = freshRows;
+        state.allRecordsBySheet[cat.sheetName] = freshRows;
+        dirtyRowIndices.clear();
+        showToast(`บันทึกข้อมูลและลายเซ็นลงระบบเรียบร้อยแล้ว (${savedSheetRows} รายการ)`, 'success');
+        return true;
+      }
+    }
+
+    showToast('บันทึกข้อมูลและลายเซ็นของรายงานเรียบร้อยแล้ว', 'success');
+    return true;
+  };
+
+  openPrintableHtml(
+    `${reportTitle} ${yearStr} - ${plantShort} (${monthEn})`,
+    bodyHtml,
+    true,
+    extraHead,
+    onMountReport,
+    true,
+    { onSave: onSaveReport, onCloseAfterSave: () => handleRoute() }
+  );
 }
 
 /* ==================== SVG CHARTS (SOFT MINT THEME) ==================== */
