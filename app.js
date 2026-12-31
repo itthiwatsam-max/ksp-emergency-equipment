@@ -4290,10 +4290,7 @@ function renderDashboardView(isLoading) {
           <span style="font-weight:600;color:var(--text-secondary);">
             ตรวจแล้ว ${isLoading ? '…' : st.checkedCount}${st.totalMaster > 0 ? ` / ${st.totalMaster}` : ''}
           </span>
-          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
-            ${!isLoading ? `<span class="freq-badge" title="จำนวนครั้งที่ตรวจในเดือนนี้">🔁 ${st.checkedCount.toLocaleString()} ครั้ง/เดือน</span>` : ''}
-            ${statusBadge}
-          </div>
+          ${statusBadge}
         </div>
       </div>
     `;
@@ -4744,12 +4741,6 @@ function renderBrowseView(cat, isLoading) {
     const sliced = list.slice(0, state.browseLimit);
     visibleCountText = `แสดง ${sliced.length} จาก ${list.length} รายการ`;
 
-    const monthFreqByKey = new Map();
-    st.checkedItems.forEach((ci) => {
-      const k = latestIndex.getKey(ci.record || ci);
-      monthFreqByKey.set(k, (monthFreqByKey.get(k) || 0) + 1);
-    });
-
     if (list.length === 0) {
       listContentHtml = `
         <div class="empty-state">
@@ -4784,7 +4775,6 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      • 🔁 ${monthFreqByKey.get(latestIndex.getKey(item.record || item)) || 1} ครั้ง/เดือน
                       ${thumbPhoto ? (isLatestCard ? ` • 📷 รูปล่าสุด${photoCountTag}` : ` • 🔗 ลิงก์รูปย้อนหลัง${photoCountTag}`) : ''}
                       ${item.PhotoAfterRepair && isLatestCard ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
@@ -4890,13 +4880,6 @@ function renderBrowseView(cat, isLoading) {
     const sliced = list.slice(0, state.browseLimit);
     visibleCountText = `แสดง ${sliced.length} จาก ${list.length} รายการ`;
 
-    const historyMonthFreq = new Map();
-    filteredHistoryRecords.forEach((r) => {
-      const ym = extractYearMonth(r.InspectDate || r.UpdatedAt) || '';
-      const k = `${latestIndex.getKey(r)}|${ym}`;
-      historyMonthFreq.set(k, (historyMonthFreq.get(k) || 0) + 1);
-    });
-
     if (list.length === 0) {
       listContentHtml = `
         <div class="empty-state">
@@ -4931,7 +4914,6 @@ function renderBrowseView(cat, isLoading) {
                     <div class="record-submeta">
                       📅 ${escapeHtml(item.InspectDate || '-')}
                       ${item.InspectorName ? ` • 👤 ${escapeHtml(item.InspectorName)}` : ''}
-                      • 🔁 ${historyMonthFreq.get(`${latestIndex.getKey(item)}|${extractYearMonth(item.InspectDate || item.UpdatedAt) || ''}`) || 1} ครั้ง/เดือน
                       ${thumbPhoto ? (isLatestCard ? ` • 📷 รูปล่าสุด${photoCountTag}` : ` • 🔗 ลิงก์รูปย้อนหลัง${photoCountTag}`) : ''}
                       ${item.PhotoAfterRepair && isLatestCard ? ' • 🛠️ รูปหลังแก้ไข' : ''}
                     </div>
@@ -4989,7 +4971,6 @@ function renderBrowseView(cat, isLoading) {
           </div>
         </div>
         <div class="monthly-stats-pills">
-          <span class="mp-pill freq">🔁 ความถี่ ${st.checkedCount.toLocaleString()} ครั้ง/เดือน</span>
           <span class="mp-pill ok">✅ อุปกรณ์ปกติ ${catNormalCount.toLocaleString()}</span>
           <span class="mp-pill warn">🔧 อยู่ระหว่างซ่อมแซม ${catRepairCount.toLocaleString()}</span>
           <span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ พบผิดปกติ ${catFaultCount.toLocaleString()}</span>
@@ -6377,7 +6358,7 @@ async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
 
         <!-- Monthly Inspection History -->
         <div class="eq-history-section">
-          <div class="eq-history-head">ผลตรวจรายเดือน · ตรวจแล้ว ${allEquipRecords.length} ครั้ง</div>
+          <div class="eq-history-head">ผลตรวจรายเดือน</div>
           <div class="eq-year-select-wrap">
             <select class="eq-year-select" id="eq-year-select" aria-label="เลือกปี พ.ศ.">
               ${availableYears
