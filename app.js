@@ -9,7 +9,7 @@ import {
   getCategoryById,
   getCategoryByEmType,
   matchesCategoryEmType
-} from './config.js?v=20261230e';
+} from './config.js?v=20261231a';
 
 import {
   detectConnectionMode,
@@ -34,7 +34,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261230e';
+} from './api.js?v=20261231a';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -4063,27 +4063,59 @@ function renderShell({ activeNav, topbarTitle, topbarSubtitle, topbarActionsHtml
   });
 }
 
+const THAI_MONTH_FULL = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+];
+const THAI_MONTH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+function formatThaiMediumDate(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return dateStr || '-';
+  const day = parseInt(m[3], 10);
+  const mon = THAI_MONTH_SHORT[parseInt(m[2], 10) - 1] || m[2];
+  const be = parseInt(m[1], 10) + 543;
+  return `${day} ${mon} ${be}`;
+}
+
+function buildEquipmentUrl(catId, code, isAuditor = false) {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const prefix = isAuditor ? 'auditor' : 'equip';
+  return `${base}#/${prefix}/${encodeURIComponent(catId)}/${encodeURIComponent(code)}`;
+}
+
+function parseScannedQrPayload(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return { catId: '', code: '' };
+  const urlMatch = txt.match(/#\/(?:equip|auditor)\/([^/?#]+)(?:\/([^?#]+))?/i);
+  if (urlMatch) {
+    if (urlMatch[2]) {
+      return {
+        catId: decodeURIComponent(urlMatch[1]),
+        code: decodeURIComponent(urlMatch[2])
+      };
+    }
+    return { catId: '', code: decodeURIComponent(urlMatch[1]) };
+  }
+  return { catId: '', code: txt };
+}
+
 function launchQuickQrScan() {
-  openQrScannerModal(async (scannedCode) => {
+  openQrScannerModal(async (scannedText) => {
     try {
+      const parsed = parseScannedQrPayload(scannedText);
+      const scannedCode = parsed.code || String(scannedText || '').trim();
+      if (!scannedCode) return;
+
       const found = await lookupMasterByCode(scannedCode);
       if (found) {
-        const matchedCat = getCategoryByEmType(found.EmType, found.Title) || CATEGORIES[0];
-        state.formDraft = {
-          Title: found.Title || scannedCode,
-          Location: found.Location || '',
-          InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
-        };
+        const matchedCat = (parsed.catId && getCategoryById(parsed.catId)) || getCategoryByEmType(found.EmType, found.Title) || CATEGORIES[0];
         showToast(`พบอุปกรณ์ ${found.Title} (${matchedCat.shortName})`, 'success');
-        navigate(`#/cat/${matchedCat.id}/new`);
+        navigate(`#/equip/${encodeURIComponent(matchedCat.id)}/${encodeURIComponent(found.Title)}`);
       } else {
-        const guessedCat = getCategoryByEmType('', scannedCode) || CATEGORIES[0];
-        state.formDraft = {
-          Title: scannedCode,
-          InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
-        };
-        showToast(`ไม่พบรหัส "${scannedCode}" ในทะเบียนหลัก — เปิดฟอร์ม ${guessedCat.shortName}`, 'info');
-        navigate(`#/cat/${guessedCat.id}/new`);
+        const guessedCat = (parsed.catId && getCategoryById(parsed.catId)) || getCategoryByEmType('', scannedCode) || CATEGORIES[0];
+        showToast(`เปิดหน้าอุปกรณ์ ${scannedCode} (${guessedCat.shortName})`, 'info');
+        navigate(`#/equip/${encodeURIComponent(guessedCat.id)}/${encodeURIComponent(scannedCode)}`);
       }
     } catch (err) {
       showToast(`ค้นหารหัส QR ไม่สำเร็จ: ${err.message}`, 'error');
@@ -4097,6 +4129,23 @@ function parseRoute() {
   const parts = hash.split('/').filter(Boolean);
   if (parts.length === 0 || parts[0] === 'dashboard') return { view: 'dashboard' };
   if (parts[0] === 'master') return { view: 'master' };
+  if ((parts[0] === 'equip' || parts[0] === 'auditor') && parts[1]) {
+    const auditorMode = parts[0] === 'auditor';
+    if (parts[2]) {
+      return {
+        view: 'equip',
+        catId: decodeURIComponent(parts[1]),
+        code: decodeURIComponent(parts.slice(2).join('/')),
+        auditorMode
+      };
+    }
+    return {
+      view: 'equip',
+      catId: '',
+      code: decodeURIComponent(parts[1]),
+      auditorMode
+    };
+  }
   if (parts[0] === 'cat' && parts[1]) {
     const catId = parts[1];
     if (parts[2] === 'new') return { view: 'form', catId, mode: 'create' };
@@ -4115,6 +4164,8 @@ async function handleRoute() {
     await renderDashboard();
   } else if (route.view === 'master') {
     await renderMasterScreen();
+  } else if (route.view === 'equip') {
+    await renderEquipmentProfileScreen(route.catId, route.code, { auditorMode: route.auditorMode });
   } else if (route.view === 'browse') {
     await renderBrowseScreen(route.catId);
   } else if (route.view === 'detail') {
@@ -4635,7 +4686,7 @@ function renderBrowseView(cat, isLoading) {
           ${sliced
             .map(
               (item) => `
-            <div class="record-card" style="cursor:default;">
+            <div class="record-card" data-open-equip-code="${escapeHtml(item.Title)}" role="button" tabindex="0">
               <div class="record-thumb">
                 <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />
               </div>
@@ -4748,6 +4799,68 @@ function renderBrowseView(cat, isLoading) {
           list.length > sliced.length
             ? `<div class="load-more-wrap">
                 <button type="button" class="btn btn-mint btn-sm" id="btn-load-more">แสดงเพิ่มอีก 60 รายการ</button>
+              </div>`
+            : ''
+        }
+      `;
+    }
+  } else if (state.browseTab === 'registry') {
+    let list = [...st.masterItems];
+    if (q) {
+      list = list.filter((item) => {
+        const hay = `${item.Title || ''} ${item.Location || ''} ${item.EmType || ''} ${item.Status || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    const sliced = list.slice(0, state.browseLimit);
+    visibleCountText = `ทะเบียนในหมวดนี้ ${sliced.length} จาก ${list.length} รายการ (จาก SharePoint EMMaster_List + Google Sheets)`;
+
+    if (list.length === 0) {
+      listContentHtml = `
+        <div class="empty-state">
+          <div style="font-size:2.4rem;">📋</div>
+          <h3>ไม่พบข้อมูลทะเบียนอุปกรณ์ในหมวดนี้</h3>
+          <p>สามารถเพิ่มรหัสอุปกรณ์ใหม่ได้ที่หน้าทะเบียนอุปกรณ์หลัก</p>
+        </div>
+      `;
+    } else {
+      const checkedTitleSet = new Set(st.checkedItems.map((c) => String(c.Title || '').trim().toLowerCase()));
+      listContentHtml = `
+        <div class="record-list">
+          ${sliced
+            .map((item) => {
+              const isCheckedMonth = checkedTitleSet.has(String(item.Title || '').trim().toLowerCase());
+              return `
+                <div class="record-card" data-open-equip-code="${escapeHtml(item.Title)}" role="button" tabindex="0">
+                  <div class="record-thumb">
+                    <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" style="object-fit:contain;padding:6px;background:#fff;" />
+                  </div>
+                  <div class="record-info">
+                    <div class="record-title">
+                      <span>${escapeHtml(item.Title)}</span>
+                      ${getPlantBadgeHtml(inferPlant(item))}
+                      ${isCheckedMonth ? '<span class="status-badge normal">ตรวจแล้วเดือนนี้</span>' : getStatusBadgeHtml(item.Status || 'ปกติ')}
+                    </div>
+                    <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
+                    <div class="record-submeta">
+                      <span class="emtype-tag">${escapeHtml(item.EmType || cat.shortName)}</span>
+                      <span>• แตะเพื่อเปิดหน้า QR / ประวัติตรวจ</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-shrink:0;">
+                    <button type="button" class="btn btn-mint btn-sm" data-open-qr-code="${escapeHtml(item.Title)}" data-open-qr-loc="${escapeHtml(item.Location || '')}">QR</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+        ${
+          list.length > sliced.length
+            ? `<div class="load-more-wrap">
+                <button type="button" class="btn btn-mint btn-sm" id="btn-load-more">
+                  แสดงเพิ่มอีก 60 รายการ (เหลืออีก ${list.length - sliced.length} รายการ)
+                </button>
               </div>`
             : ''
         }
@@ -4907,6 +5020,10 @@ function renderBrowseView(cat, isLoading) {
           <span>📜 ทั้งหมด</span>
           <span class="tab-badge">${filteredHistoryRecords.length}</span>
         </button>
+        <button type="button" class="view-tab-btn ${state.browseTab === 'registry' ? 'active' : ''}" data-browse-tab="registry">
+          <span>📋 ทะเบียน</span>
+          <span class="tab-badge">${st.totalMaster}</span>
+        </button>
       </div>
 
       <div class="search-box">
@@ -4921,7 +5038,7 @@ function renderBrowseView(cat, isLoading) {
 
       <div class="filter-row">
         ${
-          state.browseTab === 'unchecked'
+          state.browseTab === 'unchecked' || state.browseTab === 'registry'
             ? `<span style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(visibleCountText)}</span>`
             : `<div class="filter-pills">
                 <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด</button>
@@ -4932,7 +5049,7 @@ function renderBrowseView(cat, isLoading) {
         }
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="icon-btn" id="btn-refresh" title="รีเฟรชข้อมูล">🔄</button>
-          ${state.browseTab !== 'unchecked' ? `<button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>` : ''}
+          ${state.browseTab !== 'unchecked' && state.browseTab !== 'registry' ? `<button type="button" class="icon-btn" id="btn-sort" title="สลับเรียงลำดับ">${state.sortDesc ? '⬇️' : '⬆️'}</button>` : ''}
           <button type="button" class="btn btn-mint btn-sm" id="btn-export-excel" title="ดึงข้อมูลออกเป็นไฟล์ Excel (.xlsx)">📊 Excel</button>
           <button type="button" class="btn btn-outline btn-sm" id="btn-export-pdf" title="ปริ้นหรือบันทึกเป็น PDF">🖨️ PDF / ปริ้น</button>
         </div>
@@ -4977,7 +5094,7 @@ function renderBrowseView(cat, isLoading) {
   }
 
   document.getElementById('btn-export-excel').addEventListener('click', () => {
-    if (state.browseTab === 'unchecked') {
+    if (state.browseTab === 'unchecked' || state.browseTab === 'registry') {
       const cols = [
         { key: 'Title', label: 'รหัสอุปกรณ์' },
         { key: 'EmType', label: 'ประเภท (EmType)' },
@@ -4985,8 +5102,10 @@ function renderBrowseView(cat, isLoading) {
         { key: 'Location', label: 'สถานที่ติดตั้ง' },
         { key: 'Status', label: 'สถานะ' }
       ];
-      const fmt = exportSheetToExcel(`${cat.sheetName}_ยังไม่ตรวจ_${state.selectedMonth}`, st.uncheckedItems, cols);
-      showToast(`ส่งออกรายชื่อที่ยังไม่ตรวจเป็น ${fmt.toUpperCase()} เรียบร้อยแล้ว`, 'success');
+      const exportRows = state.browseTab === 'registry' ? st.masterItems : st.uncheckedItems;
+      const suffix = state.browseTab === 'registry' ? 'ทะเบียน' : `ยังไม่ตรวจ_${state.selectedMonth}`;
+      const fmt = exportSheetToExcel(`${cat.sheetName}_${suffix}`, exportRows, cols);
+      showToast(`ส่งออกข้อมูลเป็น ${fmt.toUpperCase()} เรียบร้อยแล้ว`, 'success');
     } else {
       const rows = state.browseTab === 'checked' ? st.checkedItems.map((c) => c.record || c) : filteredHistoryRecords;
       const fmt = exportSheetToExcel(`${cat.sheetName}_${state.selectedMonth}`, rows, cat.fields);
@@ -4996,14 +5115,15 @@ function renderBrowseView(cat, isLoading) {
 
   document.getElementById('btn-export-pdf').addEventListener('click', () => {
     const plantShort = state.plantFilter === 'KSP' ? 'KSP' : state.plantFilter === 'KPPP' ? 'KPPP' : 'KSP / KPPP';
-    if (state.browseTab === 'unchecked') {
+    if (state.browseTab === 'unchecked' || state.browseTab === 'registry') {
+      const targetList = state.browseTab === 'registry' ? st.masterItems : st.uncheckedItems;
       if (cat.id === 'deluge_valve') {
-        printDelugeValvePdf(cat, st.uncheckedItems, { isBlank: true });
+        printDelugeValvePdf(cat, targetList, { isBlank: true });
         return;
       }
       const fakeCat = {
         ...cat,
-        reportTitle: `${cat.shortName} Unchecked Equipment List`,
+        reportTitle: state.browseTab === 'registry' ? `${cat.shortName} Master Equipment Registry` : `${cat.shortName} Unchecked Equipment List`,
         fields: [
           { key: 'Title', label: 'รหัสอุปกรณ์' },
           { key: 'Plant', label: 'โรงงาน' },
@@ -5014,8 +5134,8 @@ function renderBrowseView(cat, isLoading) {
       };
       printCategoryListPdf(
         fakeCat,
-        st.uncheckedItems,
-        `รายการที่ยังไม่ตรวจ • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`,
+        targetList,
+        `${state.browseTab === 'registry' ? 'ทะเบียนอุปกรณ์' : 'รายการที่ยังไม่ตรวจ'} • ${getPlantLabel()} • ${formatThaiMonth(state.selectedMonth)}`,
         { plantShort, selectedMonth: state.selectedMonth, isUnchecked: true }
       );
     } else {
@@ -5064,13 +5184,27 @@ function renderBrowseView(cat, isLoading) {
   });
 
   appEl.querySelectorAll('[data-quick-inspect-title]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       state.formDraft = {
         Title: btn.dataset.quickInspectTitle,
         Location: btn.dataset.quickInspectLoc,
         InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
       };
       navigate(`#/cat/${cat.id}/new`);
+    });
+  });
+
+  appEl.querySelectorAll('[data-open-qr-code]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openQrPrintModal(btn.dataset.openQrCode, btn.dataset.openQrLoc, cat);
+    });
+  });
+
+  appEl.querySelectorAll('[data-open-equip-code]').forEach((card) => {
+    card.addEventListener('click', () => {
+      navigate(`#/equip/${encodeURIComponent(cat.id)}/${encodeURIComponent(card.dataset.openEquipCode)}`);
     });
   });
 
@@ -5292,6 +5426,7 @@ async function renderDetailScreen(catId, recordId) {
     <div style="display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;">
       <button type="button" class="btn btn-outline" id="btn-back-list">‹ กลับหน้ารายการ</button>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${record.Title ? '<button type="button" class="btn btn-mint" id="btn-detail-qr-page">🏷️ หน้า QR อุปกรณ์</button>' : ''}
         <button type="button" class="btn btn-mint" id="btn-detail-excel">📊 Excel</button>
         <button type="button" class="btn btn-outline" id="btn-detail-pdf">🖨️ ปริ้น / PDF</button>
         <button type="button" class="btn btn-coral" id="btn-delete-bottom">🗑️ ลบรายการ</button>
@@ -5357,6 +5492,12 @@ async function renderDetailScreen(catId, recordId) {
     const fmt = exportSheetToExcel(`${cat.sheetName}_${record.Title || record.ID}`, [record], cat.fields);
     showToast(`ส่งออกไฟล์ Excel (.${fmt}) เรียบร้อยแล้ว`, 'success');
   });
+  const detailQrPageBtn = document.getElementById('btn-detail-qr-page');
+  if (detailQrPageBtn && record.Title) {
+    detailQrPageBtn.addEventListener('click', () => {
+      navigate(`#/equip/${encodeURIComponent(cat.id)}/${encodeURIComponent(record.Title)}`);
+    });
+  }
   document.getElementById('btn-edit').addEventListener('click', goEdit);
   document.getElementById('btn-edit-bottom').addEventListener('click', goEdit);
   document.getElementById('btn-delete').addEventListener('click', doDelete);
@@ -5688,7 +5829,10 @@ async function renderFormScreen(catId, mode, recordId = null) {
   }
 
   document.getElementById('btn-form-scan-qr').addEventListener('click', () => {
-    openQrScannerModal((code) => {
+    openQrScannerModal((rawScanned) => {
+      const parsed = parseScannedQrPayload(rawScanned);
+      const code = parsed.code || String(rawScanned || '').trim();
+      if (!code) return;
       if (titleInput) titleInput.value = code;
       formValues.Title = code;
       const found = state.masterRecords.find((m) => String(m.Title || '').trim().toLowerCase() === code.trim().toLowerCase());
@@ -5975,6 +6119,473 @@ async function renderFormScreen(catId, mode, recordId = null) {
   topSubmitBtn.addEventListener('click', submitForm);
 }
 
+/* ==================== EQUIPMENT QR PROFILE & AUDITOR SCREEN ==================== */
+async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
+  const auditorMode = Boolean(opts && opts.auditorMode);
+  const targetCode = String(codeParam || '').trim();
+  if (!targetCode) return navigate('#/');
+
+  renderShell({
+    activeNav: catIdParam ? `cat:${catIdParam}` : 'master',
+    topbarTitle: escapeHtml(targetCode),
+    topbarSubtitle: auditorMode ? 'มุมมองผู้ตรวจประเมิน (Auditor)' : 'กำลังโหลดข้อมูลอุปกรณ์...',
+    contentHtml: `<div class="loading-splash"><div class="spinner"></div><p>กำลังโหลดข้อมูลอุปกรณ์ ${escapeHtml(targetCode)}...</p></div>`
+  });
+
+  if (!state.masterRecords.length) {
+    state.masterRecords = await getMasterEquipment(false);
+  }
+
+  const normCode = targetCode.toLowerCase();
+  let masterItem =
+    state.masterRecords.find(
+      (m) =>
+        String(m.Title || '').trim().toLowerCase() === normCode &&
+        (!catIdParam || matchesCategoryEmType(getCategoryById(catIdParam), m.EmType))
+    ) ||
+    state.masterRecords.find((m) => String(m.Title || '').trim().toLowerCase() === normCode) ||
+    null;
+
+  const cat =
+    (catIdParam && getCategoryById(catIdParam)) ||
+    (masterItem && getCategoryByEmType(masterItem.EmType, masterItem.Title)) ||
+    getCategoryByEmType('', targetCode) ||
+    CATEGORIES[0];
+
+  if (!masterItem) {
+    masterItem = {
+      Title: targetCode,
+      EmType: (cat.masterEmTypes && cat.masterEmTypes[0]) || cat.shortName,
+      Location: '',
+      Status: 'ปกติ',
+      Plant: inferPlant({ Title: targetCode }),
+      _source: 'ad-hoc'
+    };
+  }
+
+  let sheetRows = state.allRecordsBySheet[cat.sheetName];
+  if (!Array.isArray(sheetRows)) {
+    try {
+      sheetRows = await listRecords(cat.sheetName, false);
+      state.allRecordsBySheet[cat.sheetName] = sheetRows;
+      state.records = sheetRows;
+    } catch {
+      sheetRows = [];
+    }
+  } else {
+    state.records = sheetRows;
+  }
+
+  const effectiveRows = getEffectiveRecordsForCategory(cat);
+  const allEquipRecords = (effectiveRows || [])
+    .filter((r) => r && String(r.Title || '').trim().toLowerCase() === normCode)
+    .sort((a, b) => {
+      const da = String(a.InspectDate || a.UpdatedAt || '');
+      const db = String(b.InspectDate || b.UpdatedAt || '');
+      if (da !== db) return db.localeCompare(da);
+      return (Number(b.ID) || 0) - (Number(a.ID) || 0);
+    });
+
+  const currentYm = state.selectedMonth || getCurrentMonthStr();
+  const thisMonthRec = allEquipRecords.find((r) => extractYearMonth(r.InspectDate || r.UpdatedAt) === currentYm) || null;
+  const latestRec = allEquipRecords[0] || null;
+  const latestStatus = latestRec ? getEffectiveStatus(latestRec) : '';
+
+  const buildLatestResultSummary = (rec) => {
+    if (!rec) return '-';
+    const parts = [];
+    cat.fields.forEach((f) => {
+      if (parts.length >= 4) return;
+      if (f.type !== 'check' && f.type !== 'passfail') return;
+      const v = String(rec[f.key] || '').trim();
+      if (!v) return;
+      const shortLbl = f.label.replace(/^\d+(\.\d+)?\.\s*/, '').replace(/\s*\([^)]*\)/g, '').trim();
+      parts.push(`${shortLbl} ${v}`);
+    });
+    if (parts.length > 0) return parts.join(' · ');
+    return rec.Remark ? String(rec.Remark).slice(0, 80) : latestStatus || 'ปกติ';
+  };
+
+  const gpsCoords = String(masterItem.GPS_location || (latestRec && latestRec.GPS_location) || '').trim();
+  const plantCode = inferPlant(masterItem);
+  const plantText = plantCode === 'KPPP' ? 'KPPP (โรงไฟฟ้า)' : 'KSP (โรงงานน้ำตาล)';
+  const qrDirectUrl = buildEquipmentUrl(cat.id, masterItem.Title, false);
+  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(qrDirectUrl)}`;
+
+  const nowYear = parseInt(currentYm.slice(0, 4), 10) || new Date().getFullYear();
+  const yearSet = new Set([nowYear]);
+  allEquipRecords.forEach((r) => {
+    const ym = extractYearMonth(r.InspectDate || r.UpdatedAt);
+    if (ym && /^\d{4}-\d{2}$/.test(ym)) yearSet.add(parseInt(ym.slice(0, 4), 10));
+  });
+  const availableYears = Array.from(yearSet).sort((a, b) => b - a);
+  let selectedYear = availableYears[0];
+
+  const renderProfileView = () => {
+    const monthLabel = formatThaiMonth(currentYm);
+    let heroPillClass = 'pending';
+    let heroPillText = `ยังไม่ตรวจ ${monthLabel}`;
+    if (thisMonthRec) {
+      const mSt = getEffectiveStatus(thisMonthRec);
+      if (isRecordFixed(thisMonthRec)) {
+        heroPillClass = 'fixed';
+        heroPillText = `🛠️ แก้ไขเสร็จ · ${monthLabel}`;
+      } else if (mSt && mSt !== 'ปกติ') {
+        heroPillClass = 'abnormal';
+        heroPillText = `⚠️ ${mSt} · ${monthLabel}`;
+      } else {
+        heroPillClass = 'ok';
+        heroPillText = `✅ ตรวจแล้ว ${monthLabel} · ปกติ`;
+      }
+    }
+
+    const monthRecMap = new Map();
+    allEquipRecords.forEach((r) => {
+      const ym = extractYearMonth(r.InspectDate || r.UpdatedAt);
+      if (!ym || !ym.startsWith(`${selectedYear}-`)) return;
+      const monNum = parseInt(ym.slice(5, 7), 10);
+      if (!monthRecMap.has(monNum)) monthRecMap.set(monNum, r);
+    });
+
+    const monthRowsHtml = THAI_MONTH_FULL.map((monFull, idx) => {
+      const mNum = idx + 1;
+      const monShort = THAI_MONTH_SHORT[idx];
+      const rec = monthRecMap.get(mNum);
+      if (!rec) {
+        return `
+          <tr class="eq-hist-row-empty">
+            <td class="eq-hist-month">${monFull}</td>
+            <td colspan="4" class="eq-hist-uninspected">ไม่ได้ตรวจ</td>
+          </tr>
+        `;
+      }
+      const stStr = getEffectiveStatus(rec);
+      const isFix = isRecordFixed(rec);
+      const isAbn = !isFix && stStr && stStr !== 'ปกติ';
+      const resCls = isFix ? 'fixed' : isAbn ? 'abnormal' : 'ok';
+      const resLabel = isFix ? '🛠️ แก้ไขเสร็จ' : isAbn ? `✗ ${stStr}` : '✓ ปกติ';
+      const photos = getRecordPhotoValues(rec);
+      const hasPhoto = photos.length > 0;
+      const dayMatch = String(rec.InspectDate || '').match(/^\d{4}-\d{2}-(\d{2})/);
+      const shortDay = dayMatch ? `${parseInt(dayMatch[1], 10)} ${monShort}` : '-';
+      const photoPill = hasPhoto
+        ? `<span class="eq-hist-photo-pill">📷 ดู ›</span>`
+        : `<span class="eq-hist-photo-pill muted">ดู ›</span>`;
+      return `
+        <tr class="eq-hist-row-checked" data-eq-rec-id="${escapeHtml(rec.ID)}" role="button" tabindex="0">
+          <td class="eq-hist-month">${monFull}</td>
+          <td class="eq-hist-date">${escapeHtml(shortDay)}</td>
+          <td class="eq-hist-res ${resCls}">${escapeHtml(resLabel)}</td>
+          <td class="eq-hist-photo">${photoPill}</td>
+          <td class="eq-hist-inspector">${escapeHtml(rec.InspectorName || '-')}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const contentHtml = `
+      <div class="eq-profile-wrap">
+        ${
+          auditorMode
+            ? `<div class="eq-auditor-banner">
+                <span>🛡️ มุมมองสำหรับ Auditor (อ่านอย่างเดียว)</span>
+                <button type="button" class="btn btn-mint btn-sm" id="btn-exit-auditor">← กลับหน้าอุปกรณ์</button>
+              </div>`
+            : ''
+        }
+
+        <!-- Emerald Hero Card -->
+        <div class="eq-hero-card">
+          <div class="eq-hero-accent"></div>
+          <div class="eq-hero-title-row">
+            <div class="eq-hero-icon">
+              <img src="${cat.image}" alt="${escapeHtml(cat.shortName)}" />
+            </div>
+            <div class="eq-hero-code">${escapeHtml(masterItem.Title)}</div>
+          </div>
+          <div class="eq-hero-status-pill ${heroPillClass}">${escapeHtml(heroPillText)}</div>
+        </div>
+
+        ${
+          !auditorMode
+            ? `<button type="button" class="eq-inspect-cta" id="btn-eq-inspect">
+                ${thisMonthRec ? 'ตรวจอุปกรณ์นี้อีกครั้ง' : 'ตรวจอุปกรณ์นี้'}
+              </button>`
+            : ''
+        }
+
+        <!-- Equipment Info Card -->
+        <div class="eq-info-card">
+          <div class="eq-info-row">
+            <div class="eq-info-label">โรงงาน</div>
+            <div class="eq-info-val">${escapeHtml(plantText)}</div>
+          </div>
+          <div class="eq-info-row">
+            <div class="eq-info-label">ตำแหน่ง</div>
+            <div class="eq-info-val">${escapeHtml(masterItem.Location || '-')}</div>
+          </div>
+          <div class="eq-info-row">
+            <div class="eq-info-label">ประเภท / หมวด</div>
+            <div class="eq-info-val">${escapeHtml(cat.shortName)} · ${escapeHtml(masterItem.EmType || cat.thaiName)}</div>
+          </div>
+          <div class="eq-info-row">
+            <div class="eq-info-label">ตรวจล่าสุด</div>
+            <div class="eq-info-val">
+              ${
+                latestRec
+                  ? `<span>${escapeHtml(formatThaiMediumDate(latestRec.InspectDate))}</span> ${getStatusBadgeHtml(latestStatus)}`
+                  : '<span style="color:#64748b;font-weight:500;">ยังไม่เคยตรวจ</span>'
+              }
+            </div>
+          </div>
+          <div class="eq-info-row">
+            <div class="eq-info-label">ผลล่าสุด</div>
+            <div class="eq-info-val" style="font-weight:600;">${escapeHtml(buildLatestResultSummary(latestRec))}</div>
+          </div>
+
+          <button type="button" class="eq-outline-pill compact" id="btn-eq-map" style="margin-top:4px;">
+            📍 เปิดตำแหน่งในแผนที่
+          </button>
+        </div>
+
+        ${
+          !auditorMode
+            ? `<button type="button" class="eq-outline-pill" id="btn-eq-edit-master">
+                แก้ไขข้อมูลอุปกรณ์ในทะเบียน
+              </button>`
+            : ''
+        }
+
+        <button type="button" class="eq-outline-pill" id="btn-eq-latest-detail">
+          ดูรายละเอียด + รูปครั้งล่าสุด
+        </button>
+
+        ${
+          !auditorMode
+            ? `<!-- QR Code Card -->
+              <div class="eq-qr-card">
+                <div class="eq-qr-title">QR ของอุปกรณ์นี้</div>
+                <img class="eq-qr-img" src="${qrImgUrl}" alt="QR ${escapeHtml(masterItem.Title)}" />
+                <button type="button" class="eq-outline-pill compact" id="btn-eq-print-qr">
+                  พิมพ์ป้าย QR อุปกรณ์นี้
+                </button>
+                <button type="button" class="eq-outline-pill compact" id="btn-eq-auditor">
+                  ดูหน้าที่ Auditor เห็น
+                </button>
+              </div>`
+            : ''
+        }
+
+        <!-- Monthly Inspection History -->
+        <div class="eq-history-section">
+          <div class="eq-history-head">ผลตรวจรายเดือน · ตรวจแล้ว ${allEquipRecords.length} ครั้ง</div>
+          <div class="eq-year-select-wrap">
+            <select class="eq-year-select" id="eq-year-select" aria-label="เลือกปี พ.ศ.">
+              ${availableYears
+                .map((y) => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>ปี ${y + 543}</option>`)
+                .join('')}
+            </select>
+            <span class="eq-year-chevron">⌄</span>
+          </div>
+          <div class="eq-history-hint">แตะเดือนที่ตรวจแล้ว เพื่อดูรายละเอียดและรูปของรอบนั้น</div>
+          <div class="eq-hist-table-wrap">
+            <table class="eq-hist-table">
+              <thead>
+                <tr>
+                  <th>เดือน</th>
+                  <th>วันที่</th>
+                  <th>ผล</th>
+                  <th>รูป</th>
+                  <th>ผู้ตรวจ</th>
+                </tr>
+              </thead>
+              <tbody>${monthRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    renderShell({
+      activeNav: `cat:${cat.id}`,
+      topbarTitle: escapeHtml(masterItem.Title),
+      topbarSubtitle: auditorMode ? `Auditor View · ${cat.shortName}` : `${cat.shortName} · ${masterItem.Location || plantCode}`,
+      topbarActionsHtml: auditorMode
+        ? ''
+        : `
+          <button type="button" class="icon-btn" id="btn-eq-back" title="กลับหมวดอุปกรณ์">‹</button>
+          <button type="button" class="btn btn-coral btn-sm" id="btn-eq-scan-next">📷 สแกนถัดไป</button>
+        `,
+      contentHtml
+    });
+
+    const backBtn = document.getElementById('btn-eq-back');
+    if (backBtn) backBtn.addEventListener('click', () => navigate(`#/cat/${cat.id}`));
+
+    const scanNextBtn = document.getElementById('btn-eq-scan-next');
+    if (scanNextBtn) scanNextBtn.addEventListener('click', launchQuickQrScan);
+
+    const exitAudBtn = document.getElementById('btn-exit-auditor');
+    if (exitAudBtn) {
+      exitAudBtn.addEventListener('click', () => {
+        navigate(`#/equip/${encodeURIComponent(cat.id)}/${encodeURIComponent(masterItem.Title)}`);
+      });
+    }
+
+    const inspectBtn = document.getElementById('btn-eq-inspect');
+    if (inspectBtn) {
+      inspectBtn.addEventListener('click', () => {
+        state.formDraft = {
+          Title: masterItem.Title,
+          Location: masterItem.Location || '',
+          GPS_location: gpsCoords || '',
+          InspectDate: getDefaultInspectDateForMonth(state.selectedMonth)
+        };
+        navigate(`#/cat/${cat.id}/new`);
+      });
+    }
+
+    const mapBtn = document.getElementById('btn-eq-map');
+    if (mapBtn) {
+      mapBtn.addEventListener('click', () => {
+        if (gpsCoords) {
+          const cleanCoords = gpsCoords.replace(/\s+/g, '');
+          window.open(`https://maps.google.com/?q=${encodeURIComponent(cleanCoords)}`, '_blank', 'noopener,noreferrer');
+        } else {
+          showToast('ยังไม่มีพิกัด GPS — กด "ตรวจอุปกรณ์นี้" หรือแก้ไขข้อมูลในทะเบียนเพื่อบันทึกพิกัด GPS ครับ', 'info');
+        }
+      });
+    }
+
+    const editMasterBtn = document.getElementById('btn-eq-edit-master');
+    if (editMasterBtn) {
+      editMasterBtn.addEventListener('click', () => {
+        openEditMasterModal(masterItem, cat, async (updatedItem) => {
+          masterItem = updatedItem;
+          state.masterRecords = await getMasterEquipment(true);
+          renderEquipmentProfileScreen(cat.id, updatedItem.Title, { auditorMode: false });
+        });
+      });
+    }
+
+    const latestDetailBtn = document.getElementById('btn-eq-latest-detail');
+    if (latestDetailBtn) {
+      latestDetailBtn.addEventListener('click', () => {
+        if (!latestRec) {
+          showToast('ยังไม่มีประวัติการตรวจของอุปกรณ์นี้', 'info');
+          return;
+        }
+        if (auditorMode) {
+          openAuditorRecordModal(cat, latestRec, true);
+        } else {
+          navigate(`#/cat/${cat.id}/detail/${latestRec.ID}`);
+        }
+      });
+    }
+
+    const printQrBtn = document.getElementById('btn-eq-print-qr');
+    if (printQrBtn) {
+      printQrBtn.addEventListener('click', () => openQrPrintModal(masterItem.Title, masterItem.Location || '', cat));
+    }
+
+    const auditorBtn = document.getElementById('btn-eq-auditor');
+    if (auditorBtn) {
+      auditorBtn.addEventListener('click', () => {
+        navigate(`#/auditor/${encodeURIComponent(cat.id)}/${encodeURIComponent(masterItem.Title)}`);
+      });
+    }
+
+    const yearSelect = document.getElementById('eq-year-select');
+    if (yearSelect) {
+      yearSelect.addEventListener('change', (e) => {
+        selectedYear = parseInt(e.target.value, 10) || nowYear;
+        renderProfileView();
+      });
+    }
+
+    appEl.querySelectorAll('[data-eq-rec-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const recId = btn.dataset.eqRecId;
+        const foundRec = allEquipRecords.find((r) => String(r.ID) === String(recId));
+        if (!foundRec) return;
+        if (auditorMode) {
+          const isLatestRec = latestRec && String(latestRec.ID) === String(foundRec.ID);
+          openAuditorRecordModal(cat, foundRec, isLatestRec);
+        } else {
+          navigate(`#/cat/${cat.id}/detail/${foundRec.ID}`);
+        }
+      });
+    });
+  };
+
+  renderProfileView();
+}
+
+function openAuditorRecordModal(cat, record, isLatest) {
+  closeModal();
+  const photoFields = cat.fields.filter((f) => f.type === 'photo' && String(record[f.key] || '').trim());
+  const rowsHtml = cat.fields
+    .filter((f) => f.type !== 'photo')
+    .map((f) => {
+      if (f.type === 'section') {
+        return `<div class="detail-section-banner">${escapeHtml(f.label)}</div>`;
+      }
+      const val = f.type === 'status' ? getEffectiveStatus(record) : record[f.key];
+      const rendered = (f.type === 'status' || f.type === 'check' || f.type === 'passfail')
+        ? (val ? getStatusBadgeHtml(val) : '-')
+        : escapeHtml(val || '-');
+      return `
+        <div class="detail-row">
+          <div class="detail-label">${escapeHtml(f.label)}</div>
+          <div class="detail-value">${rendered}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const photosBlock = photoFields.length
+    ? isLatest
+      ? `<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:10px 0;">
+          ${photoFields
+            .map((f) => `
+              <div style="text-align:center;">
+                ${buildPhotoImgTag(record[f.key], f.label, 'style="max-width:240px;max-height:180px;border-radius:10px;border:1px solid #cbd5e1;"')}
+                <div style="font-size:0.75rem;color:#64748b;margin-top:4px;">${escapeHtml(f.label)}</div>
+              </div>
+            `)
+            .join('')}
+        </div>`
+      : `<div style="display:flex;flex-wrap:wrap;gap:8px;padding:8px 0;">
+          ${photoFields.map((f) => buildPhotoLinkHtml(record[f.key], f.label)).join('')}
+        </div>`
+    : '';
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="aud-rec-backdrop">
+      <div class="modal-card" style="max-width:600px;max-height:88vh;display:flex;flex-direction:column;">
+        <div class="modal-header">
+          <span>🛡️ ผลตรวจ ${escapeHtml(record.Title || '')} (${escapeHtml(formatThaiMediumDate(record.InspectDate))})</span>
+          <button class="sidebar-close-btn" id="btn-close-audrec" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
+        </div>
+        <div class="modal-body" style="overflow-y:auto;">
+          ${photosBlock}
+          <div class="detail-card" style="box-shadow:none;border:1px solid var(--border);">${rowsHtml}</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-emerald btn-sm" id="btn-close-audrec2">ปิด</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-close-audrec').addEventListener('click', closeModal);
+  document.getElementById('btn-close-audrec2').addEventListener('click', closeModal);
+  document.getElementById('aud-rec-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'aud-rec-backdrop') closeModal();
+  });
+  modalRoot.querySelectorAll('[data-lightbox]').forEach((btn) => {
+    btn.addEventListener('click', () => openPhotoLightbox(btn.dataset.lightbox, btn.dataset.caption));
+  });
+}
+
 /* ==================== MASTER LIST SCREEN (1,657+ SHAREPOINT + SHEETS) ==================== */
 async function renderMasterScreen(forceReload = false) {
   if (!state.masterRecords.length || forceReload) {
@@ -6020,7 +6631,7 @@ function renderMasterView() {
         ${sliced
           .map(
             (item) => `
-          <div class="record-card" style="cursor:default;">
+          <div class="record-card" data-master-open-title="${escapeHtml(item.Title)}" data-master-open-type="${escapeHtml(item.EmType || '')}" role="button" tabindex="0">
             <div class="record-info">
               <div class="record-title">
                 <span>${escapeHtml(item.Title)}</span>
@@ -6033,7 +6644,7 @@ function renderMasterView() {
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button class="btn btn-mint btn-sm" data-show-qr="${escapeHtml(item.Title)}" data-qr-loc="${escapeHtml(item.Location || '')}">QR</button>
+              <button class="btn btn-mint btn-sm" data-show-qr="${escapeHtml(item.Title)}" data-qr-loc="${escapeHtml(item.Location || '')}" data-qr-type="${escapeHtml(item.EmType || '')}">QR</button>
               ${
                 item._source === 'sheet'
                   ? `<button class="btn btn-coral btn-sm" data-del-master="${escapeHtml(item.ID)}" data-del-title="${escapeHtml(item.Title)}">ลบ</button>`
@@ -6129,12 +6740,26 @@ function renderMasterView() {
     });
   }
 
+  appEl.querySelectorAll('[data-master-open-title]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const code = card.dataset.masterOpenTitle;
+      const emType = card.dataset.masterOpenType;
+      const matchedCat = getCategoryByEmType(emType, code) || CATEGORIES[0];
+      navigate(`#/equip/${encodeURIComponent(matchedCat.id)}/${encodeURIComponent(code)}`);
+    });
+  });
+
   appEl.querySelectorAll('[data-show-qr]').forEach((btn) => {
-    btn.addEventListener('click', () => openQrPrintModal(btn.dataset.showQr, btn.dataset.qrLoc));
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const matchedCat = getCategoryByEmType(btn.dataset.qrType, btn.dataset.showQr) || CATEGORIES[0];
+      openQrPrintModal(btn.dataset.showQr, btn.dataset.qrLoc, matchedCat);
+    });
   });
 
   appEl.querySelectorAll('[data-del-master]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       openConfirmModal('ลบออกจากทะเบียนหลัก', `ต้องการลบรหัส "${btn.dataset.delTitle}" ใช่หรือไม่?`, async () => {
         try {
           await deleteRecord(MASTER_SHEET.sheetName, btn.dataset.delMaster);
@@ -6396,36 +7021,150 @@ function openAddMasterModal() {
   });
 }
 
-function openQrPrintModal(code, location) {
+function openEditMasterModal(masterItem, cat, onSaved) {
   closeModal();
-  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(code)}`;
+  const curPlant = inferPlant(masterItem);
+  const origKey = `${String(masterItem.Title || '').trim().toLowerCase()}|${String(masterItem.Location || '').trim().toLowerCase()}`;
+  const emTypeOptions = CATEGORIES.map((c) => {
+    const val = (c.masterEmTypes && c.masterEmTypes[0]) || c.shortName;
+    const sel = String(masterItem.EmType || '').trim().toLowerCase() === val.toLowerCase() || (cat && c.id === cat.id);
+    return `<option value="${escapeHtml(val)}" ${sel ? 'selected' : ''}>${escapeHtml(c.shortName)} (${escapeHtml(val)})</option>`;
+  }).join('');
+
   modalRoot.innerHTML = `
-    <div class="modal-backdrop" id="qr-print-backdrop">
-      <div class="modal-card" style="max-width:360px;">
+    <div class="modal-backdrop" id="edit-master-backdrop">
+      <div class="modal-card">
         <div class="modal-header">
-          <span>QR Code: ${escapeHtml(code)}</span>
-          <button class="sidebar-close-btn" id="btn-close-qrp" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
+          <span>✏️ แก้ไขข้อมูลอุปกรณ์ในทะเบียน</span>
+          <button class="sidebar-close-btn" id="btn-close-em" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
         </div>
-        <div class="modal-body">
-          <div class="qr-print-box">
-            <img src="${qrImgUrl}" alt="QR ${escapeHtml(code)}" width="220" height="220" />
-            <div style="font-size:1.15rem;font-weight:700;">${escapeHtml(code)}</div>
-            <div style="font-size:0.85rem;color:var(--text-muted);text-align:center;">${escapeHtml(location || '')}</div>
+        <form id="edit-master-form">
+          <div class="modal-body">
+            <div class="field-group">
+              <label class="field-label">รหัสอุปกรณ์ (Title) <span class="req-star">*</span></label>
+              <input class="form-input" id="em-title" required value="${escapeHtml(masterItem.Title || '')}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">ประเภทอุปกรณ์ (EmType)</label>
+              <select class="form-select" id="em-type">${emTypeOptions}</select>
+            </div>
+            <div class="field-group">
+              <label class="field-label">โรงงาน (Plant)</label>
+              <select class="form-select" id="em-plant">
+                <option value="KSP" ${curPlant === 'KSP' ? 'selected' : ''}>🏭 KSP (โรงงานน้ำตาล)</option>
+                <option value="KPPP" ${curPlant === 'KPPP' ? 'selected' : ''}>⚡ KPPP (โรงไฟฟ้า)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label">ตำแหน่งที่ตั้ง (Location) <span class="req-star">*</span></label>
+              <input class="form-input" id="em-loc" required value="${escapeHtml(masterItem.Location || '')}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">พิกัด GPS (ละติจูด, ลองจิจูด)</label>
+              <div class="input-with-btn">
+                <input class="form-input" id="em-gps" value="${escapeHtml(masterItem.GPS_location || '')}" placeholder="เช่น 17.304521, 102.812430" />
+                <button type="button" class="btn btn-mint btn-sm" id="btn-em-gps">📍 ดึง GPS</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">สถานะทะเบียน (Status)</label>
+              <select class="form-select" id="em-status">
+                ${['ปกติ', 'ใช้งานได้', 'ชำรุด', 'อยู่ระหว่างซ่อมแซม', 'ปลดระวาง']
+                  .map((s) => `<option value="${escapeHtml(s)}" ${(masterItem.Status || 'ปกติ') === s ? 'selected' : ''}>${escapeHtml(s)}</option>`)
+                  .join('')}
+              </select>
+            </div>
           </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn btn-outline btn-sm" id="btn-close-qrp2">ปิด</button>
-          <button class="btn btn-emerald btn-sm" id="btn-print-qr">🖨️ พิมพ์ QR</button>
-        </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-em">ยกเลิก</button>
+            <button type="submit" class="btn btn-emerald btn-sm" id="btn-save-em">💾 บันทึกทะเบียน</button>
+          </div>
+        </form>
       </div>
     </div>
   `;
-  document.getElementById('btn-close-qrp').addEventListener('click', closeModal);
-  document.getElementById('btn-close-qrp2').addEventListener('click', closeModal);
-  document.getElementById('qr-print-backdrop').addEventListener('click', (e) => {
-    if (e.target.id === 'qr-print-backdrop') closeModal();
+
+  document.getElementById('btn-close-em').addEventListener('click', closeModal);
+  document.getElementById('btn-cancel-em').addEventListener('click', closeModal);
+  document.getElementById('edit-master-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'edit-master-backdrop') closeModal();
   });
-  document.getElementById('btn-print-qr').addEventListener('click', () => window.print());
+
+  document.getElementById('btn-em-gps').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-em-gps');
+    btn.disabled = true;
+    btn.textContent = 'กำลังหา...';
+    try {
+      const coords = await requestGpsCoordinates();
+      document.getElementById('em-gps').value = coords;
+      showToast(`ได้พิกัด GPS: ${coords}`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '📍 ดึง GPS';
+    }
+  });
+
+  document.getElementById('edit-master-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = document.getElementById('btn-save-em');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'กำลังบันทึก...';
+    const payload = {
+      Title: document.getElementById('em-title').value.trim(),
+      EmType: document.getElementById('em-type').value,
+      Plant: document.getElementById('em-plant').value,
+      Location: document.getElementById('em-loc').value.trim(),
+      GPS_location: document.getElementById('em-gps').value.trim(),
+      Status: document.getElementById('em-status').value,
+      OrigKey: origKey,
+      QRCodeImage: ''
+    };
+    try {
+      let saved;
+      if (masterItem._source === 'sheet' && masterItem.ID) {
+        saved = await updateRecord(MASTER_SHEET.sheetName, masterItem.ID, payload);
+      } else {
+        saved = await createRecord(MASTER_SHEET.sheetName, payload);
+      }
+      clearDataCache(MASTER_SHEET.sheetName);
+      closeModal();
+      showToast('อัปเดตข้อมูลทะเบียนอุปกรณ์เรียบร้อยแล้ว', 'success');
+      if (typeof onSaved === 'function') {
+        await onSaved({ ...payload, ...saved, _source: 'sheet' });
+      }
+    } catch (err) {
+      showToast(`บันทึกไม่สำเร็จ: ${err.message}`, 'error');
+      saveBtn.disabled = false;
+      saveBtn.textContent = '💾 บันทึกทะเบียน';
+    }
+  });
+}
+
+function openQrPrintModal(code, location, cat = null) {
+  closeModal();
+  const matchedCat = cat || getCategoryByEmType('', code) || CATEGORIES[0];
+  const qrUrl = buildEquipmentUrl(matchedCat.id, code, false);
+  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=6&data=${encodeURIComponent(qrUrl)}`;
+  const bodyHtml = `
+    <div style="display:flex;justify-content:center;padding:12px 0;">
+      <div style="width:92mm;border:2px solid #159862;border-radius:16px;padding:14px 16px;text-align:center;background:#ffffff;color:#0f172a;">
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;border-bottom:1.5px solid #e2e8f0;padding-bottom:8px;margin-bottom:10px;">
+          ${getSpoonLogoHtml()}
+          <div style="text-align:left;">
+            <div style="font-size:13px;font-weight:800;color:#065f46;">KSP SAFETY INSPECTION</div>
+            <div style="font-size:11px;color:#475569;">${escapeHtml(matchedCat.shortName)} · ${escapeHtml(matchedCat.thaiName)}</div>
+          </div>
+        </div>
+        <div style="font-size:22px;font-weight:800;color:#0f172a;letter-spacing:0.02em;margin-bottom:4px;">${escapeHtml(code)}</div>
+        <div style="font-size:12px;color:#334155;margin-bottom:10px;">📍 ${escapeHtml(location || '-')}</div>
+        <img src="${qrImgUrl}" alt="QR ${escapeHtml(code)}" crossorigin="anonymous" style="width:210px;height:210px;display:block;margin:0 auto 8px;" />
+        <div style="font-size:10.5px;color:#0f766e;font-weight:700;">สแกน QR เพื่อตรวจเช็ก / ดูประวัติอุปกรณ์</div>
+      </div>
+    </div>
+  `;
+  openPrintableHtml(`QR ป้ายอุปกรณ์ - ${code}`, bodyHtml, false);
 }
 
 function openPhotoLightbox(src, caption) {

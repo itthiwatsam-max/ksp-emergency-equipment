@@ -150,7 +150,7 @@ export function clearDataCache(sheetName = null) {
 export async function loadBundledMasterList() {
   if (bundledMasterCache) return bundledMasterCache;
   try {
-    const res = await fetch('./data/master-equipment.json?v=20261226c', { cache: 'no-cache' });
+    const res = await fetch('./data/master-equipment.json?v=20261231a', { cache: 'no-cache' });
     if (res.ok) {
       const json = await res.json();
       if (Array.isArray(json)) {
@@ -175,19 +175,23 @@ export async function getMasterEquipment(forceRefresh = false) {
   ]);
 
   const seen = new Set();
+  const overriddenOrigKeys = new Set();
   const merged = [];
 
-  // Remote Google Sheets records take priority (supports user additions/edits)
+  // Remote Google Sheets records take priority (supports user additions & edits of SharePoint rows)
   (remote || []).forEach((item) => {
     const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
     seen.add(key);
+    if (item.OrigKey) {
+      overriddenOrigKeys.add(String(item.OrigKey).trim().toLowerCase());
+    }
     merged.push({ ...item, Plant: inferPlant(item), _source: 'sheet' });
   });
 
   // Bundled SharePoint + Added EMMaster_List records
   (bundled || []).forEach((item) => {
     const key = `${String(item.Title || '').trim().toLowerCase()}|${String(item.Location || '').trim().toLowerCase()}`;
-    if (!seen.has(key)) {
+    if (!seen.has(key) && !overriddenOrigKeys.has(key)) {
       seen.add(key);
       merged.push({ ...item, Plant: inferPlant(item), _source: 'sharepoint' });
     }
