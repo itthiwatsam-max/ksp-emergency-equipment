@@ -6199,7 +6199,7 @@ async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
       if (f.type !== 'check' && f.type !== 'passfail') return;
       const v = String(rec[f.key] || '').trim();
       if (!v) return;
-      const shortLbl = f.label.replace(/^\d+(\.\d+)?\.\s*/, '').replace(/\s*\([^)]*\)/g, '').trim();
+      const shortLbl = f.label.replace(/^\d+(?:\.\d+)*\.?\s*/, '').replace(/\s*\([^)]*\)/g, '').trim();
       parts.push(`${shortLbl} ${v}`);
     });
     if (parts.length > 0) return parts.join(' · ');
@@ -6269,8 +6269,8 @@ async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
       const dayMatch = String(rec.InspectDate || '').match(/^\d{4}-\d{2}-(\d{2})/);
       const shortDay = dayMatch ? `${parseInt(dayMatch[1], 10)} ${monShort}` : '-';
       const photoPill = hasPhoto
-        ? `<span class="eq-hist-photo-pill">📷 ดู ›</span>`
-        : `<span class="eq-hist-photo-pill muted">ดู ›</span>`;
+        ? `<button type="button" class="eq-hist-photo-pill" data-eq-photo-rec-id="${escapeHtml(rec.ID)}" title="ดูเฉพาะรูปถ่ายรอบนี้">📷 ดู ›</button>`
+        : `<span class="eq-hist-photo-pill muted">-</span>`;
       return `
         <tr class="eq-hist-row-checked" data-eq-rec-id="${escapeHtml(rec.ID)}" role="button" tabindex="0">
           <td class="eq-hist-month">${monFull}</td>
@@ -6502,6 +6502,17 @@ async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
       });
     }
 
+    appEl.querySelectorAll('[data-eq-photo-rec-id]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const recId = btn.dataset.eqPhotoRecId;
+        const foundRec = allEquipRecords.find((r) => String(r.ID) === String(recId));
+        if (!foundRec) return;
+        const isLatestRec = latestRec && String(latestRec.ID) === String(foundRec.ID);
+        openRecordPhotosOnlyModal(cat, foundRec, isLatestRec);
+      });
+    });
+
     appEl.querySelectorAll('[data-eq-rec-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const recId = btn.dataset.eqRecId;
@@ -6518,6 +6529,81 @@ async function renderEquipmentProfileScreen(catIdParam, codeParam, opts = {}) {
   };
 
   renderProfileView();
+}
+
+function openRecordPhotosOnlyModal(cat, record, isLatest) {
+  const photoFields = cat.fields.filter((f) => f.type === 'photo' && String(record[f.key] || '').trim());
+  if (photoFields.length === 0) {
+    showToast('รอบตรวจนี้ยังไม่มีรูปถ่ายที่แนบไว้', 'info');
+    return;
+  }
+
+  // If latest record has exactly 1 photo, open full photo lightbox directly
+  if (isLatest && photoFields.length === 1) {
+    const f = photoFields[0];
+    openPhotoLightbox(
+      record[f.key],
+      `${record.Title || ''} (${formatThaiMediumDate(record.InspectDate)}) — ${f.label}`
+    );
+    return;
+  }
+
+  closeModal();
+  const bodyContent = isLatest
+    ? `
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
+        ${photoFields
+          .map((f) => {
+            const raw = record[f.key];
+            const viewUrl = getPhotoViewLinkUrl(raw);
+            return `
+              <div style="border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;text-align:center;">
+                <div data-lightbox="${escapeHtml(normalizePhotoUrl(raw))}" data-caption="${escapeHtml(f.label)}" style="cursor:pointer;">
+                  ${buildPhotoImgTag(raw, f.label, 'style="width:100%;height:190px;object-fit:cover;display:block;"')}
+                </div>
+                <div style="padding:8px 10px;display:flex;flex-direction:column;gap:4px;align-items:center;">
+                  <div style="font-size:0.8rem;font-weight:600;color:var(--text-main);">${escapeHtml(f.label)}</div>
+                  ${viewUrl ? `<a href="${escapeHtml(viewUrl)}" target="_blank" rel="noopener noreferrer" class="detail-photo-link">เปิดรูปเต็ม ↗</a>` : ''}
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `
+    : `
+      <div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px;">
+        รอบตรวจย้อนหลัง (${escapeHtml(formatThaiMediumDate(record.InspectDate))}) — แสดงรูปเป็นลิงก์ (แตะลิงก์เพื่อเปิดดูรูป)
+      </div>
+      <div class="photo-history-links">
+        ${photoFields.map((f) => buildPhotoLinkHtml(record[f.key], f.label)).join('')}
+      </div>
+    `;
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="photo-only-backdrop">
+      <div class="modal-card" style="max-width:640px;max-height:88vh;display:flex;flex-direction:column;">
+        <div class="modal-header">
+          <span>📷 รูปถ่าย ${escapeHtml(record.Title || '')} (${escapeHtml(formatThaiMediumDate(record.InspectDate))})</span>
+          <button class="sidebar-close-btn" id="btn-close-po" style="display:inline-flex;align-items:center;justify-content:center;">✕</button>
+        </div>
+        <div class="modal-body" style="overflow-y:auto;">
+          ${bodyContent}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-emerald btn-sm" id="btn-close-po2">ปิด</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-close-po').addEventListener('click', closeModal);
+  document.getElementById('btn-close-po2').addEventListener('click', closeModal);
+  document.getElementById('photo-only-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'photo-only-backdrop') closeModal();
+  });
+  modalRoot.querySelectorAll('[data-lightbox]').forEach((el) => {
+    el.addEventListener('click', () => openPhotoLightbox(el.dataset.lightbox, el.dataset.caption));
+  });
 }
 
 function openAuditorRecordModal(cat, record, isLatest) {
