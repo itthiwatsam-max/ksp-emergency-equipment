@@ -1756,6 +1756,48 @@ html {
   border: 1px solid rgba(255, 255, 255, 0.35);
 }
 
+.mp-pill-btn {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.12s, opacity 0.15s;
+}
+
+.mp-pill-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.92;
+}
+
+.mp-carryover-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(254, 243, 199, 0.22);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mp-carryover-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.carryover-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  white-space: nowrap;
+}
+
 /* ==================== EQUIPMENT QR PROFILE & AUDITOR VIEW ==================== */
 .eq-profile-wrap {
   max-width: 540px;

@@ -9,7 +9,7 @@ import {
   getCategoryById,
   getCategoryByEmType,
   matchesCategoryEmType
-} from './config.js?v=20261231a';
+} from './config.js?v=20270102a';
 
 import {
   detectConnectionMode,
@@ -34,7 +34,7 @@ import {
   lookupMasterByCode,
   exportSheetToCsv,
   exportSheetToExcel
-} from './api.js?v=20261231a';
+} from './api.js?v=20270102a';
 
 const appEl = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -4305,7 +4305,9 @@ function renderDashboardView(isLoading) {
   const allAbnormalItems = [];
 
   statsByCat.forEach(({ cat, st }) => {
-    const abnInCat = st.checkedItems.filter((item) => !isRecordFixed(item) && item.Status && item.Status !== 'ปกติ');
+    const abnInCat = Array.isArray(st.allAbnormalItems)
+      ? st.allAbnormalItems
+      : st.checkedItems.filter((item) => !isRecordFixed(item) && item.Status && item.Status !== 'ปกติ');
     if (abnInCat.length > 0) {
       const color = ABNORMAL_PALETTE[abnormalSegments.length % ABNORMAL_PALETTE.length];
       abnormalSegments.push({
@@ -4325,6 +4327,8 @@ function renderDashboardView(isLoading) {
           Plant: item.Plant || inferPlant(item),
           Status: item.Status,
           InspectDate: item.InspectDate || '',
+          carriedOver: Boolean(item._carriedOver),
+          originMonth: item._originMonth || '',
           Issue: extractAbnormalDetailText(cat, item.record)
         });
       });
@@ -4374,6 +4378,7 @@ function renderDashboardView(isLoading) {
                   </span>
                   ${getPlantBadgeHtml(ab.Plant)}
                   ${getStatusBadgeHtml(ab.Status)}
+                  ${ab.carriedOver ? `<span class="carryover-badge">📌 ค้างจาก ${escapeHtml(formatThaiMonth(ab.originMonth))}</span>` : ''}
                 </div>
                 <div class="abnormal-meta-grid">
                   <span>📍 พื้นที่: <strong>${escapeHtml(ab.Location)}</strong></span>
@@ -4720,7 +4725,9 @@ function renderBrowseView(cat, isLoading) {
       `;
     }
   } else if (state.browseTab === 'checked') {
-    let list = [...st.checkedItems];
+    let list = state.statusFilter === 'abnormal'
+      ? [...(st.allAbnormalItems || [])]
+      : [...st.checkedItems];
     if (q) {
       list = list.filter((item) => {
         const hay = `${item.Title || ''} ${item.Location || ''} ${item.InspectorName || ''}`.toLowerCase();
@@ -4770,6 +4777,7 @@ function renderBrowseView(cat, isLoading) {
                       <span>${escapeHtml(item.Title)}</span>
                       ${getPlantBadgeHtml(item.Plant)}
                       ${getStatusBadgeHtml(effectiveSt)}
+                      ${item._carriedOver ? `<span class="carryover-badge">📌 ค้างจาก ${escapeHtml(formatThaiMonth(item._originMonth))}</span>` : ''}
                     </div>
                     <div class="record-meta">📍 ${escapeHtml(item.Location || 'ไม่ระบุสถานที่')}</div>
                     <div class="record-submeta">
@@ -4937,20 +4945,16 @@ function renderBrowseView(cat, isLoading) {
 
   const emTypesLabel = (cat.masterEmTypes || []).filter((t) => t.startsWith('EM')).join(', ');
   const catFixedCount = st.fixedCount || 0;
-  let catRepairCount = 0;
-  let catFaultCount = 0;
-  st.checkedItems.forEach((item) => {
-    if (isRecordFixed(item)) return;
-    const s = String(item.Status || '').trim();
-    if (s && s !== 'ปกติ') {
-      if (s.includes('ซ่อม')) catRepairCount += 1;
-      else catFaultCount += 1;
-    }
-  });
-  const catNormalCount = Math.max(0, st.checkedCount - catRepairCount - catFaultCount - catFixedCount);
+  const catRepairCount = st.repairCount || 0;
+  const catFaultCount = st.faultCount || 0;
+  const catNormalCount = st.normalCount || 0;
+  const catCarryOverCount = st.carryOverAbnormalCount || 0;
   const fixedPillCount = state.browseTab === 'history'
     ? filteredHistoryRecords.filter((r) => isRecordFixed(r)).length
     : catFixedCount;
+  const abnormalPillCount = state.browseTab === 'history'
+    ? filteredHistoryRecords.filter((r) => !isRecordFixed(r) && r.Status && r.Status !== 'ปกติ').length
+    : (st.abnormalCount || 0);
 
   const contentHtml = `
     <!-- Plant Filter Bar (KSP / KPPP) -->
@@ -4972,16 +4976,21 @@ function renderBrowseView(cat, isLoading) {
         </div>
         <div class="monthly-stats-pills">
           <span class="mp-pill ok">✅ อุปกรณ์ปกติ ${catNormalCount.toLocaleString()}</span>
-          <span class="mp-pill warn">🔧 อยู่ระหว่างซ่อมแซม ${catRepairCount.toLocaleString()}</span>
-          <span class="mp-pill" style="background:var(--coral-500);color:#fff;">⚠️ พบผิดปกติ ${catFaultCount.toLocaleString()}</span>
+          <button type="button" class="mp-pill warn mp-pill-btn" data-jump-abnormal="1" title="คลิกเพื่อดูรายการซ่อม/ผิดปกติ">🔧 อยู่ระหว่างซ่อมแซม ${catRepairCount.toLocaleString()}</button>
+          <button type="button" class="mp-pill mp-pill-btn" data-jump-abnormal="1" style="background:var(--coral-500);color:#fff;" title="คลิกเพื่อดูรายการผิดปกติ/ซ่อม">⚠️ พบผิดปกติ ${catFaultCount.toLocaleString()}</button>
           <span class="mp-pill fixed">🛠️ แก้ไขเสร็จ ${catFixedCount.toLocaleString()}</span>
         </div>
       </div>
       <div class="emerald-bar-track">
         <div class="emerald-bar-fill" style="width:${st.progressPct}%;"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:0.75rem;opacity:0.9;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.75rem;opacity:0.95;">
         <span>ความคืบหน้าประจำเดือน: <strong>${st.progressPct}%</strong></span>
+        ${
+          catCarryOverCount > 0
+            ? `<button type="button" class="mp-carryover-btn" data-jump-abnormal="1">📌 ค้างแก้ไขจากเดือนก่อน ${catCarryOverCount} รายการ — กดดู ›</button>`
+            : ''
+        }
         <span>ประวัติสะสม: ${filteredHistoryRecords.length} รายการ</span>
       </div>
     </div>
@@ -5024,7 +5033,7 @@ function renderBrowseView(cat, isLoading) {
             : `<div class="filter-pills">
                 <button class="filter-pill ${state.statusFilter === 'all' ? 'active' : ''}" data-filter="all">ทั้งหมด</button>
                 <button class="filter-pill ${state.statusFilter === 'normal' ? 'active' : ''}" data-filter="normal">ปกติ</button>
-                <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม</button>
+                <button class="filter-pill ${state.statusFilter === 'abnormal' ? 'active' : ''}" data-filter="abnormal">ผิดปกติ / ซ่อม${abnormalPillCount > 0 ? ` (${abnormalPillCount})` : ''}</button>
                 <button class="filter-pill filter-pill-fixed ${state.statusFilter === 'fixed' ? 'active' : ''}" data-filter="fixed">🛠️ แก้ไขเสร็จ${fixedPillCount > 0 ? ` (${fixedPillCount})` : ''}</button>
               </div>`
         }
@@ -5155,6 +5164,15 @@ function renderBrowseView(cat, isLoading) {
       nextInput.focus();
       nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
     }
+  });
+
+  appEl.querySelectorAll('[data-jump-abnormal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.browseTab = 'checked';
+      state.statusFilter = 'abnormal';
+      state.browseLimit = 60;
+      renderBrowseView(cat, false);
+    });
   });
 
   appEl.querySelectorAll('[data-filter]').forEach((btn) => {

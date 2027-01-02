@@ -250,6 +250,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
   // Build master lookup purely to preserve plant/metadata when codes happen to match
   const allMasterByTitleAndLoc = new Map();
   const allMasterByTitle = new Map();
+  const masterLocsByTitle = new Map();
   allCatMaster.forEach((m) => {
     const t = String(m.Title || '').trim().toLowerCase();
     const l = String(m.Location || '').trim().toLowerCase();
@@ -257,13 +258,15 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     const tlKey = `${t}|${l}`;
     if (!allMasterByTitleAndLoc.has(tlKey)) allMasterByTitleAndLoc.set(tlKey, m);
     if (!allMasterByTitle.has(t)) allMasterByTitle.set(t, m);
+    if (!masterLocsByTitle.has(t)) masterLocsByTitle.set(t, new Set());
+    if (l) masterLocsByTitle.get(t).add(l);
+  });
+  const dupMasterTitles = new Set();
+  masterLocsByTitle.forEach((locSet, t) => {
+    if (locSet.size > 1) dupMasterTitles.add(t);
   });
 
-  // Count EVERY inspection recorded in this month (matching plantFilter) without requiring exact code match
-  const checkedItems = [];
-  const matchedMasterRefs = new Set();
-
-  monthRecords.forEach((rec) => {
+  const buildCheckedEntry = (rec, extra = {}) => {
     const t = String(rec.Title || '').trim().toLowerCase();
     const l = String(rec.Location || '').trim().toLowerCase();
     const matchedMaster =
@@ -271,13 +274,7 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
       (t && allMasterByTitle.get(t)) ||
       null;
     const recPlant = matchedMaster ? inferPlant(matchedMaster) : inferPlant(rec);
-    if (normPlant !== 'all' && recPlant !== normPlant) return;
-
-    if (matchedMaster) {
-      matchedMasterRefs.add(matchedMaster);
-    }
-
-    checkedItems.push({
+    return {
       master: matchedMaster,
       record: rec,
       ID: rec.ID,
@@ -298,8 +295,63 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
       Photo08: rec.Photo08 || '',
       Photo09: rec.Photo09 || '',
       Photo10: rec.Photo10 || '',
-      PhotoAfterRepair: rec.PhotoAfterRepair || ''
-    });
+      PhotoAfterRepair: rec.PhotoAfterRepair || '',
+      ...extra
+    };
+  };
+
+  // Count EVERY inspection recorded in this month (matching plantFilter) without requiring exact code match
+  const checkedItems = [];
+  const matchedMasterRefs = new Set();
+
+  monthRecords.forEach((rec) => {
+    const entry = buildCheckedEntry(rec);
+    if (normPlant !== 'all' && entry.Plant !== normPlant) return;
+    if (entry.master) matchedMasterRefs.add(entry.master);
+    checkedItems.push(entry);
+  });
+
+  // Carry over unresolved abnormal / under-repair items from earlier months (< monthStr)
+  // An item stays pending until a newer real record (<= monthStr) marks it 'ปกติ' or 'แก้ไขเสร็จ' (or uploads PhotoAfterRepair)
+  const getEquipKey = (r) => {
+    const t = String((r && r.Title) || '').trim().toLowerCase();
+    const l = String((r && r.Location) || '').trim().toLowerCase();
+    if (!t) return l ? `loc:${l}` : `id:${r && r.ID}`;
+    return dupMasterTitles.has(t) && l ? `${t}|${l}` : t;
+  };
+  const compareRecTime = (a, b) => {
+    const da = String((a && (a.InspectDate || (a.UpdatedAt && String(a.UpdatedAt).slice(0, 10)))) || '');
+    const db = String((b && (b.InspectDate || (b.UpdatedAt && String(b.UpdatedAt).slice(0, 10)))) || '');
+    if (da !== db) return da.localeCompare(db);
+    const ua = String((a && a.UpdatedAt) || '');
+    const ub = String((b && b.UpdatedAt) || '');
+    if (ua !== ub) return ua.localeCompare(ub);
+    return (Number(a && a.ID) || 0) - (Number(b && b.ID) || 0);
+  };
+
+  const latestRealUpToMonth = new Map();
+  (records || []).forEach((r) => {
+    if (!r || r._simulated) return;
+    const ym = extractYearMonth(r.InspectDate || r.UpdatedAt);
+    if (!ym || !monthStr || ym > monthStr) return;
+    const k = getEquipKey(r);
+    const prev = latestRealUpToMonth.get(k);
+    if (!prev || compareRecTime(r, prev) > 0) {
+      latestRealUpToMonth.set(k, r);
+    }
+  });
+
+  const carryOverAbnormalItems = [];
+  latestRealUpToMonth.forEach((latestRec) => {
+    const ym = extractYearMonth(latestRec.InspectDate || latestRec.UpdatedAt);
+    if (!ym || ym >= monthStr) return; // Already in monthStr (or invalid)
+    if (isRecordFixed(latestRec)) return;
+    const effSt = getEffectiveStatus(latestRec);
+    if (!effSt || effSt === 'ปกติ') return;
+
+    const entry = buildCheckedEntry(latestRec, { _carriedOver: true, _originMonth: ym });
+    if (normPlant !== 'all' && entry.Plant !== normPlant) return;
+    carryOverAbnormalItems.push(entry);
   });
 
   // Count-based monthly tracking: checkedCount + uncheckedCount = totalMaster (no exact-code matching required)
@@ -327,21 +379,33 @@ export function computeMonthlyCategoryStatus(cat, monthStr, records, masterList,
     : checkedCount > 0 ? 100 : 0;
 
   const fixedCount = checkedItems.filter((c) => isRecordFixed(c)).length;
-  const abnormalCount = checkedItems.filter((c) => !isRecordFixed(c) && c.Status && c.Status !== 'ปกติ').length;
-  const normalCount = Math.max(0, checkedCount - abnormalCount - fixedCount);
+  const monthAbnormalItems = checkedItems.filter((c) => !isRecordFixed(c) && c.Status && c.Status !== 'ปกติ');
+  const allAbnormalItems = [...monthAbnormalItems, ...carryOverAbnormalItems];
+  const monthAbnormalCount = monthAbnormalItems.length;
+  const carryOverAbnormalCount = carryOverAbnormalItems.length;
+  const abnormalCount = allAbnormalItems.length;
+  const repairCount = allAbnormalItems.filter((c) => String(c.Status || '').includes('ซ่อม')).length;
+  const faultCount = Math.max(0, abnormalCount - repairCount);
+  const normalCount = Math.max(0, checkedCount - monthAbnormalCount - fixedCount);
 
   return {
     masterItems,
     monthRecords,
     checkedItems,
     uncheckedItems,
+    carryOverAbnormalItems,
+    allAbnormalItems,
     totalMaster,
     totalTarget,
     checkedCount,
     uncheckedCount,
     normalCount,
     fixedCount,
+    monthAbnormalCount,
+    carryOverAbnormalCount,
     abnormalCount,
+    repairCount,
+    faultCount,
     progressPct
   };
 }
